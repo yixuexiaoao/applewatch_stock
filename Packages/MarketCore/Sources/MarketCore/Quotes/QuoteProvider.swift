@@ -297,9 +297,7 @@ public final class MarketWristServerQuoteProvider: QuoteProvider, @unchecked Sen
 
         let ids = chunk.map(\.id.rawValue)
         let batchKey = ids.joined(separator: ",")
-        lock.lock()
-        let etag = etagsByBatchKey[batchKey]
-        lock.unlock()
+        let etag = lock.withLock { etagsByBatchKey[batchKey] }
         if let etag {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
@@ -314,9 +312,9 @@ public final class MarketWristServerQuoteProvider: QuoteProvider, @unchecked Sen
         try validateHTTPStatus(http, data: data)
 
         if let newETag = http.value(forHTTPHeaderField: "ETag") {
-            lock.lock()
-            etagsByBatchKey[batchKey] = newETag
-            lock.unlock()
+            lock.withLock {
+                etagsByBatchKey[batchKey] = newETag
+            }
         }
 
         let decoder = QuoteJSONCoding.makeDecoder()

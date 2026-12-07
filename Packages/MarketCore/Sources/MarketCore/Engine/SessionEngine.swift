@@ -164,7 +164,7 @@ public struct SessionEngine: Sendable {
             )
 
             let sameDayNextRegular = daySessions.first { $0.type.isRegularSession && $0.start > evaluatedAt }
-            let nextRegularOpen = sameDayNextRegular ?? findFirstFutureSession(
+            let nextRegularOpen = sameDayNextRegular?.start ?? findFirstFutureSession(
                 afterLocalDate: active.schedule.dateString,
                 afterTime: evaluatedAt,
                 coverageEnd: calendarFile.coverageEnd,

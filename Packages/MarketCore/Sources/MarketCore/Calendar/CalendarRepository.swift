@@ -199,9 +199,7 @@ public final class CalendarRepository: @unchecked Sendable {
             request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         }
 
-        lock.lock()
-        let knownETag = etags[marketId]
-        lock.unlock()
+        let knownETag = lock.withLock { etags[marketId] }
         if let knownETag {
             request.setValue(knownETag, forHTTPHeaderField: "If-None-Match")
         }
@@ -236,9 +234,9 @@ public final class CalendarRepository: @unchecked Sendable {
         let saved = try saveValidatedCalendarData(data, for: marketId, expectedRawSHA256: headerHash)
 
         if let newETag = http.value(forHTTPHeaderField: "ETag") {
-            lock.lock()
-            etags[marketId] = newETag
-            lock.unlock()
+            lock.withLock {
+                etags[marketId] = newETag
+            }
         }
 
         return CalendarUpdateResult(
