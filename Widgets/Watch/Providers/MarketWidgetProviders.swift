@@ -63,6 +63,15 @@ public struct WatchlistSummaryEntry: TimelineEntry {
 public struct MarketCountdownProvider: AppIntentTimelineProvider {
     public init() {}
 
+    public func recommendations() -> [AppIntentRecommendation<SelectMarketIntent>] {
+        MarketID.allCases.map { marketId in
+            var intent = SelectMarketIntent()
+            intent.market = MarketAppEntity(marketId: marketId)
+            intent.showPrimaryIndex = true
+            return AppIntentRecommendation(intent: intent, description: "\(marketId.shortCode) 交易时钟")
+        }
+    }
+
     public func placeholder(in context: Context) -> MarketCountdownEntry {
         let now = Date()
         let loader = WidgetDataLoader()
@@ -152,6 +161,22 @@ public struct MarketCountdownProvider: AppIntentTimelineProvider {
 public struct IndexChangeProvider: AppIntentTimelineProvider {
     public init() {}
 
+    public func recommendations() -> [AppIntentRecommendation<SelectInstrumentIntent>] {
+        let featured: [InstrumentMetadata] = [
+            DefaultCatalog.indices(for: .xnas).first,
+            DefaultCatalog.indices(for: .xshg).first,
+            DefaultCatalog.indices(for: .xhkg).first,
+            DefaultCatalog.indices(for: .xtks).first,
+            DefaultCatalog.indices(for: .xkrx).first
+        ].compactMap { $0 }
+
+        return featured.map { meta in
+            var intent = SelectInstrumentIntent()
+            intent.instrument = InstrumentAppEntity(metadata: meta)
+            return AppIntentRecommendation(intent: intent, description: "\(meta.displayNameZh) 涨跌")
+        }
+    }
+
     public func placeholder(in context: Context) -> IndexChangeEntry {
         let now = Date()
         let loader = WidgetDataLoader()
@@ -234,6 +259,21 @@ public struct IndexChangeProvider: AppIntentTimelineProvider {
 @available(watchOS 10.0, iOS 17.0, *)
 public struct WatchlistSummaryProvider: AppIntentTimelineProvider {
     public init() {}
+
+    public func recommendations() -> [AppIntentRecommendation<WatchlistSummaryIntent>] {
+        var allIntent = WatchlistSummaryIntent()
+        allIntent.marketFilter = nil
+        allIntent.preferIndices = false
+
+        var indexIntent = WatchlistSummaryIntent()
+        indexIntent.marketFilter = nil
+        indexIntent.preferIndices = true
+
+        return [
+            AppIntentRecommendation(intent: allIntent, description: "全球市场与自选摘要"),
+            AppIntentRecommendation(intent: indexIntent, description: "全球主要指数摘要")
+        ]
+    }
 
     public func placeholder(in context: Context) -> WatchlistSummaryEntry {
         let now = Date()
