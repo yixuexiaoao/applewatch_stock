@@ -85,12 +85,15 @@ public struct InstrumentAppEntity: AppEntity, Sendable, Hashable {
             return
         }
         let market = instrumentID.marketId ?? .xnas
-        self.id = instrumentID.rawValue
-        self.displayName = instrumentID.symbol
-        self.symbol = instrumentID.symbol
-        self.marketShortCode = market.shortCode
-        self.venueMIC = instrumentID.venueMIC
-        self.isIndex = instrumentID.type == .index
+        let fallback = InstrumentMetadata(
+            id: instrumentID,
+            displayNameZh: instrumentID.symbol,
+            displayNameEn: instrumentID.symbol,
+            marketId: market,
+            currency: market.defaultCurrency,
+            isIndex: instrumentID.type == .index
+        )
+        self.init(metadata: fallback)
     }
 
     public var instrumentID: InstrumentID? {
