@@ -80,16 +80,26 @@ public struct WatchSettingsView: View {
                 }
             }
 
-            Section("表盘组件状态") {
+            Section("表盘组件状态与体检") {
                 Text(appState.complicationDiagnosticsText)
                     .font(.caption2)
                     .foregroundStyle(.primary)
 
-                Text("提示：安装后请先打开本 App，再长按表盘滑到 M → MarketWrist 添加「股市时钟与自选」。")
+                if !appState.widgetExtensionHealthLines.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(appState.widgetExtensionHealthLines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Text("提示：本版为纯静态小组件（无 AppIntents 依赖）。安装后先打开本 App，再长按表盘滑到 M → MarketWrist 或上滑智能叠放点 + 添加。")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
 
-                Button("立即刷新表盘组件") {
+                Button("重新体检并刷新组件") {
                     appState.reloadWidgetsNow()
                 }
                 .font(.caption)

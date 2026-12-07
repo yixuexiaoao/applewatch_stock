@@ -154,6 +154,7 @@ public final class WatchAppState: ObservableObject {
     @Published public private(set) var statusHint: String?
     @Published public private(set) var lastCalendarRefreshMessage: String?
     @Published public private(set) var complicationDiagnosticsText: String = "尚未检测表盘组件"
+    @Published public private(set) var widgetExtensionHealthLines: [String] = []
 
     public let calendarRepository: CalendarRepository
     public let quoteCacheStore: QuoteCacheStore
@@ -821,13 +822,15 @@ public final class WatchAppState: ObservableObject {
     }
 
     public func refreshComplicationDiagnostics() {
+        widgetExtensionHealthLines = Self.inspectLocalWidgetExtensionHealth()
+
         #if canImport(WidgetKit)
         WidgetCenter.shared.getCurrentConfigurations { [weak self] result in
             let summary: String
             switch result {
             case .success(let infos):
                 if infos.isEmpty {
-                    summary = "当前未添加到表盘（0 个活跃组件）。请在手表长按表盘滑到 M → MarketWrist 添加"
+                    summary = "当前表盘活跃组件：0 个（添加到表盘后会显示在此处）"
                 } else {
                     var counts: [String: Int] = [:]
                     for info in infos {
@@ -1027,6 +1030,7 @@ public final class WatchAppState: ObservableObject {
             "configRevision: \(config.revision)",
             "usIncludeOvernight: \(config.usIncludeOvernight)",
             "complicationDiagnostics: \(complicationDiagnosticsText)",
+            "widgetExtensionHealth: \(widgetExtensionHealthLines.joined(separator: " | "))",
             "networkAvailable: \(isNetworkAvailable)",
             "lowDataMode: \(isLowDataMode)",
             "cacheBytes: \(quoteCacheStore.currentDiskUsageBytes())",
@@ -1163,11 +1167,71 @@ public final class WatchAppState: ObservableObject {
     private static func widgetKindDisplayName(_ kind: String) -> String {
         switch kind {
         case "MarketClockQuick": return "股市时钟与自选"
-        case "MarketCountdown": return "市场交易时钟"
+        case "MarketCountdown": return "美股全时段时钟"
         case "IndexChange": return "指数与个股涨跌"
         case "WatchlistSummary": return "全球市场与自选摘要"
         default: return kind
         }
+    }
+
+    private static func inspectLocalWidgetExtensionHealth() -> [String] {
+        let fm = FileManager.default
+        let shortVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "?"
+        let buildVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "?"
+        let container = SharedContainerResolver.resolveContainer()
+        let groupLabel = container.isAppGroup ? "AppGroup共享" : "独立沙箱"
+
+        var lines: [String] = [
+            "版本：v\(shortVer) (\(buildVer)) · \(groupLabel)"
+        ]
+
+        guard let plugInsURL = Bundle.main.builtInPlugInsURL else {
+            lines.append("扩展目录：Bundle.builtInPlugInsURL 不可用")
+            return lines
+        }
+
+        let entries = (try? fm.contentsOfDirectory(
+            at: plugInsURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let appexList = entries.filter { $0.pathExtension.lowercased() == "appex" }
+        guard let extURL = appexList.first(where: { $0.lastPathComponent == "MarketWristWatchWidgets.appex" }) ?? appexList.first else {
+            lines.append("扩展包：缺失（PlugIns 下无 .appex）")
+            return lines
+        }
+
+        let plistURL = extURL.appendingPathComponent("Info.plist")
+        let plistDict = (NSDictionary(contentsOf: plistURL) as? [String: Any]) ?? [:]
+        let watchID = Bundle.main.bundleIdentifier ?? ""
+        let extID = (plistDict["CFBundleIdentifier"] as? String) ?? ""
+        let idAligned = !watchID.isEmpty && extID.hasPrefix(watchID + ".")
+        let extPoint = ((plistDict["NSExtension"] as? [String: Any])?["NSExtensionPointIdentifier"] as? String) ?? "(空)"
+        let execName = (plistDict["CFBundleExecutable"] as? String) ?? "MarketWristWatchWidgets"
+
+        let execURL = extURL.appendingPathComponent(execName)
+        let execExists = fm.fileExists(atPath: execURL.path)
+        let execRunnable = fm.isExecutableFile(atPath: execURL.path)
+        let provURL = extURL.appendingPathComponent("embedded.mobileprovision")
+        let provAttrs = try? fm.attributesOfItem(atPath: provURL.path)
+        let provSize = (provAttrs?[.size] as? NSNumber)?.intValue ?? 0
+        let sigURL = extURL.appendingPathComponent("_CodeSignature/CodeResources")
+        let sigExists = fm.fileExists(atPath: sigURL.path)
+        let calDir = extURL.appendingPathComponent("Calendars")
+        let calCount = ((try? fm.contentsOfDirectory(atPath: calDir.path)) ?? [])
+            .filter { $0.hasSuffix(".json") }
+            .count
+        let hasIntentMeta = fm.fileExists(atPath: extURL.appendingPathComponent("Metadata.appintents").path)
+
+        let extPointLabel = (extPoint == "com.apple.widgetkit-extension") ? "widgetkit 正常" : extPoint
+        let execStatus = execExists ? (execRunnable ? "可执行" : "无执行权限") : "缺失"
+        let provStatus = provSize > 0 ? "有(\(max(1, provSize / 1024))KB)" : "缺失"
+
+        lines.append("扩展包：存在 · ID层级\(idAligned ? "正常" : "异常")")
+        lines.append("扩展点：\(extPointLabel)")
+        lines.append("程序：\(execStatus) · 描述文件：\(provStatus)")
+        lines.append("签名：\(sigExists ? "有" : "缺失") · 日历：\(calCount)/5 · Intent：\(hasIntentMeta ? "有" : "无")")
+        return lines
     }
 
     private func fallbackMetadata(for id: InstrumentID) -> InstrumentMetadata {

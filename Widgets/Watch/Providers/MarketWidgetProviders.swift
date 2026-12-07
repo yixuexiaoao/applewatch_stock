@@ -133,10 +133,9 @@ public struct WatchlistSummaryEntry: TimelineEntry {
     }
 }
 
-// MARK: - Providers
+// MARK: - Pure StaticConfiguration Timeline Providers (Zero AppIntents Metadata)
 
-/// Zero-configuration static timeline provider driven by `UserConfig`, guaranteeing immediate
-/// watch-face visibility even under Personal Team / WatchBridge re-signing.
+/// Primary customizable clock & stock provider driven by `UserConfig`.
 @available(watchOS 10.0, iOS 17.0, *)
 public struct MarketClockQuickProvider: TimelineProvider {
     public typealias Entry = MarketCountdownEntry
@@ -151,7 +150,10 @@ public struct MarketClockQuickProvider: TimelineProvider {
         let box = SendableCompletionBox(completion)
         let isPreview = context.isPreview
         Task {
-            let entry = await Self.buildSnapshotEntry(isPreview: isPreview)
+            let entry = await MarketClockBuilder.buildSnapshotEntry(
+                forcedMarket: nil,
+                isPreview: isPreview
+            )
             box.call(entry)
         }
     }
@@ -159,19 +161,265 @@ public struct MarketClockQuickProvider: TimelineProvider {
     public func getTimeline(in context: Context, completion: @escaping (Timeline<MarketCountdownEntry>) -> Void) {
         let box = SendableCompletionBox(completion)
         Task {
+            let timeline = await MarketClockBuilder.buildTimeline(forcedMarket: nil)
+            box.call(timeline)
+        }
+    }
+}
+
+/// Dedicated US market (`XNAS`) provider covering overnight / pre-market / regular / after-hours sessions.
+@available(watchOS 10.0, iOS 17.0, *)
+public struct MarketCountdownProvider: TimelineProvider {
+    public typealias Entry = MarketCountdownEntry
+
+    public init() {}
+
+    public func placeholder(in context: Context) -> MarketCountdownEntry {
+        WidgetPlaceholderFactory.marketCountdownEntry()
+    }
+
+    public func getSnapshot(in context: Context, completion: @escaping (MarketCountdownEntry) -> Void) {
+        let box = SendableCompletionBox(completion)
+        let isPreview = context.isPreview
+        Task {
+            let entry = await MarketClockBuilder.buildSnapshotEntry(
+                forcedMarket: .xnas,
+                isPreview: isPreview
+            )
+            box.call(entry)
+        }
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<MarketCountdownEntry>) -> Void) {
+        let box = SendableCompletionBox(completion)
+        Task {
+            let timeline = await MarketClockBuilder.buildTimeline(forcedMarket: .xnas)
+            box.call(timeline)
+        }
+    }
+}
+
+/// Static index / primary stock quote provider driven by `UserConfig`.
+@available(watchOS 10.0, iOS 17.0, *)
+public struct IndexChangeProvider: TimelineProvider {
+    public typealias Entry = IndexChangeEntry
+
+    public init() {}
+
+    public func placeholder(in context: Context) -> IndexChangeEntry {
+        WidgetPlaceholderFactory.indexChangeEntry()
+    }
+
+    public func getSnapshot(in context: Context, completion: @escaping (IndexChangeEntry) -> Void) {
+        let box = SendableCompletionBox(completion)
+        let isPreview = context.isPreview
+        Task {
+            let entry = await Self.buildSnapshotEntry(isPreview: isPreview)
+            box.call(entry)
+        }
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<IndexChangeEntry>) -> Void) {
+        let box = SendableCompletionBox(completion)
+        Task {
             let timeline = await Self.buildTimeline()
             box.call(timeline)
         }
     }
 
-    private static func buildSnapshotEntry(isPreview: Bool) async -> MarketCountdownEntry {
+    private static func buildSnapshotEntry(isPreview: Bool) async -> IndexChangeEntry {
+        let now = Date()
+        let loader = WidgetDataLoader()
+        let meta = loader.resolvePrimaryInstrument()
+        let eval = loader.evaluateMarket(meta.marketId, at: now)
+        let snapshots = await loader.loadQuotesIfAppropriate(
+            for: [meta],
+            allowNetworkFetch: !isPreview,
+            anyMarketActive: eval.status.isTradingActive,
+            now: now
+        )
+        let adjusted = snapshots[meta.id].map {
+            QuoteSanitizer.markStaleIfNeeded($0, marketStatus: eval.status, now: now)
+        }
+        return IndexChangeEntry(
+            date: now,
+            metadata: meta,
+            evaluation: eval,
+            snapshot: adjusted,
+            changeFormat: loader.config.complicationChangeFormat,
+            showExchangeLocalTime: loader.config.complicationShowExchangeTime,
+            config: loader.config,
+            relevance: WidgetRelevanceHelper.relevance(for: eval, at: now)
+        )
+    }
+
+    private static func buildTimeline() async -> Timeline<IndexChangeEntry> {
+        let now = Date()
+        let loader = WidgetDataLoader()
+        let meta = loader.resolvePrimaryInstrument()
+        let initialEval = loader.evaluateMarket(meta.marketId, at: now)
+        let snapshots = await loader.loadQuotesIfAppropriate(
+            for: [meta],
+            allowNetworkFetch: true,
+            anyMarketActive: initialEval.status.isTradingActive,
+            now: now
+        )
+        let rawSnap = snapshots[meta.id]
+
+        let boundaryDates = loader.boundaryDates(for: meta.marketId, from: now, limit: 12)
+        let dates = boundaryDates.isEmpty ? [now] : boundaryDates
+
+        let entries: [IndexChangeEntry] = dates.map { entryDate in
+            let eval = loader.evaluateMarket(meta.marketId, at: entryDate)
+            let adjusted = rawSnap.map {
+                QuoteSanitizer.markStaleIfNeeded($0, marketStatus: eval.status, now: entryDate)
+            }
+            return IndexChangeEntry(
+                date: entryDate,
+                metadata: meta,
+                evaluation: eval,
+                snapshot: adjusted,
+                changeFormat: loader.config.complicationChangeFormat,
+                showExchangeLocalTime: loader.config.complicationShowExchangeTime,
+                config: loader.config,
+                relevance: WidgetRelevanceHelper.relevance(for: eval, at: entryDate)
+            )
+        }
+
+        let policy = WidgetTimelinePolicyHelper.reloadPolicy(
+            mode: loader.config.providerMode,
+            anyMarketActive: initialEval.status.isTradingActive,
+            now: now
+        )
+        return Timeline(entries: entries, policy: policy)
+    }
+}
+
+/// Static multi-market relay + watchlist summary provider.
+@available(watchOS 10.0, iOS 17.0, *)
+public struct WatchlistSummaryProvider: TimelineProvider {
+    public typealias Entry = WatchlistSummaryEntry
+
+    public init() {}
+
+    public func placeholder(in context: Context) -> WatchlistSummaryEntry {
+        WidgetPlaceholderFactory.watchlistSummaryEntry()
+    }
+
+    public func getSnapshot(in context: Context, completion: @escaping (WatchlistSummaryEntry) -> Void) {
+        let box = SendableCompletionBox(completion)
+        let isPreview = context.isPreview
+        Task {
+            let entry = await Self.buildSnapshotEntry(isPreview: isPreview)
+            box.call(entry)
+        }
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<WatchlistSummaryEntry>) -> Void) {
+        let box = SendableCompletionBox(completion)
+        Task {
+            let timeline = await Self.buildTimeline()
+            box.call(timeline)
+        }
+    }
+
+    private static func buildSnapshotEntry(isPreview: Bool) async -> WatchlistSummaryEntry {
+        let now = Date()
+        let loader = WidgetDataLoader()
+        let evals = loader.relayEvaluations(filterMarket: nil, at: now)
+        let instruments = loader.resolveSummaryInstruments(filterMarket: nil, preferIndices: false)
+        let anyActive = evals.contains { $0.status.isTradingActive }
+        let snapshots = await loader.loadQuotesIfAppropriate(
+            for: instruments,
+            allowNetworkFetch: !isPreview,
+            anyMarketActive: anyActive,
+            now: now
+        )
+        let items = buildItems(instruments: instruments, snapshots: snapshots, evaluations: evals, at: now)
+        return WatchlistSummaryEntry(
+            date: now,
+            relayEvaluations: evals,
+            items: items,
+            filterMarket: nil,
+            changeFormat: loader.config.complicationChangeFormat,
+            showExchangeLocalTime: loader.config.complicationShowExchangeTime,
+            config: loader.config,
+            relevance: WidgetRelevanceHelper.relevance(for: evals, at: now)
+        )
+    }
+
+    private static func buildTimeline() async -> Timeline<WatchlistSummaryEntry> {
+        let now = Date()
+        let loader = WidgetDataLoader()
+        let initialEvals = loader.relayEvaluations(filterMarket: nil, at: now)
+        let anyActive = initialEvals.contains { $0.status.isTradingActive }
+
+        let instruments = loader.resolveSummaryInstruments(filterMarket: nil, preferIndices: false)
+        let snapshots = await loader.loadQuotesIfAppropriate(
+            for: instruments,
+            allowNetworkFetch: true,
+            anyMarketActive: anyActive,
+            now: now
+        )
+
+        let targetMarkets = loader.config.selectedMarkets.isEmpty ? MarketID.allCases : loader.config.selectedMarkets
+        let dates = loader.mergedBoundaryDates(for: targetMarkets, from: now, limit: 12)
+
+        let entries: [WatchlistSummaryEntry] = dates.map { entryDate in
+            let evals = loader.relayEvaluations(filterMarket: nil, at: entryDate)
+            let items = buildItems(instruments: instruments, snapshots: snapshots, evaluations: evals, at: entryDate)
+            return WatchlistSummaryEntry(
+                date: entryDate,
+                relayEvaluations: evals,
+                items: items,
+                filterMarket: nil,
+                changeFormat: loader.config.complicationChangeFormat,
+                showExchangeLocalTime: loader.config.complicationShowExchangeTime,
+                config: loader.config,
+                relevance: WidgetRelevanceHelper.relevance(for: evals, at: entryDate)
+            )
+        }
+
+        let policy = WidgetTimelinePolicyHelper.reloadPolicy(
+            mode: loader.config.providerMode,
+            anyMarketActive: anyActive,
+            now: now
+        )
+        return Timeline(entries: entries, policy: policy)
+    }
+
+    private static func buildItems(
+        instruments: [InstrumentMetadata],
+        snapshots: [InstrumentID: QuoteSnapshot],
+        evaluations: [MarketEvaluation],
+        at date: Date
+    ) -> [WatchlistSummaryEntry.ItemSummary] {
+        let evalByMarket = Dictionary(uniqueKeysWithValues: evaluations.map { ($0.marketId, $0) })
+        return instruments.map { meta in
+            let status = evalByMarket[meta.marketId]?.status ?? .unknown
+            let adjusted = snapshots[meta.id].map {
+                QuoteSanitizer.markStaleIfNeeded($0, marketStatus: status, now: date)
+            }
+            return WatchlistSummaryEntry.ItemSummary(metadata: meta, snapshot: adjusted)
+        }
+    }
+}
+
+// MARK: - Shared Market Clock Builder
+
+@available(watchOS 10.0, iOS 17.0, *)
+private enum MarketClockBuilder {
+    static func buildSnapshotEntry(forcedMarket: MarketID?, isPreview: Bool) async -> MarketCountdownEntry {
         let now = Date()
         let loader = WidgetDataLoader()
         let cfg = loader.config
-        let marketId = cfg.complicationMarket
+        let marketId = forcedMarket ?? cfg.complicationMarket
         let eval = loader.evaluateMarket(marketId, at: now)
         let primaryIndex = DefaultCatalog.indices(for: marketId).first
-        let trackedMetas = loader.resolveQuickTrackedStocks(marketId: marketId)
+        let trackedMetas = loader.resolveQuickTrackedStocks(
+            marketId: marketId,
+            preferMarketOnly: forcedMarket != nil
+        )
 
         var fetchList = trackedMetas
         if let primaryIndex, !fetchList.contains(where: { $0.id == primaryIndex.id }) {
@@ -210,14 +458,17 @@ public struct MarketClockQuickProvider: TimelineProvider {
         )
     }
 
-    private static func buildTimeline() async -> Timeline<MarketCountdownEntry> {
+    static func buildTimeline(forcedMarket: MarketID?) async -> Timeline<MarketCountdownEntry> {
         let now = Date()
         let loader = WidgetDataLoader()
         let cfg = loader.config
-        let marketId = cfg.complicationMarket
+        let marketId = forcedMarket ?? cfg.complicationMarket
         let initialEval = loader.evaluateMarket(marketId, at: now)
         let primaryIndex = DefaultCatalog.indices(for: marketId).first
-        let trackedMetas = loader.resolveQuickTrackedStocks(marketId: marketId)
+        let trackedMetas = loader.resolveQuickTrackedStocks(
+            marketId: marketId,
+            preferMarketOnly: forcedMarket != nil
+        )
 
         var fetchList = trackedMetas
         if let primaryIndex, !fetchList.contains(where: { $0.id == primaryIndex.id }) {
@@ -269,347 +520,6 @@ public struct MarketClockQuickProvider: TimelineProvider {
             now: now
         )
         return Timeline(entries: entries, policy: policy)
-    }
-}
-
-@available(watchOS 10.0, iOS 17.0, *)
-public struct MarketCountdownProvider: AppIntentTimelineProvider {
-    public init() {}
-
-    public func recommendations() -> [AppIntentRecommendation<SelectMarketIntent>] {
-        MarketID.allCases.map { marketId in
-            var intent = SelectMarketIntent()
-            intent.market = MarketAppEntity(marketId: marketId)
-            intent.showPrimaryIndex = true
-            intent.showExchangeLocalTime = true
-            intent.stockCount = .two
-            intent.changeFormat = .percent
-            return AppIntentRecommendation(intent: intent, description: "\(marketId.shortCode) 时钟与自选")
-        }
-    }
-
-    public func placeholder(in context: Context) -> MarketCountdownEntry {
-        WidgetPlaceholderFactory.marketCountdownEntry()
-    }
-
-    public func snapshot(for configuration: SelectMarketIntent, in context: Context) async -> MarketCountdownEntry {
-        let now = Date()
-        let loader = WidgetDataLoader()
-        let cfg = loader.config
-        let marketId = configuration.market?.marketId ?? cfg.pinnedMarket ?? cfg.complicationMarket
-        let eval = loader.evaluateMarket(marketId, at: now)
-        let primaryIndex = DefaultCatalog.indices(for: marketId).first
-        let trackedMetas = loader.resolveMarketCountdownStocks(
-            marketId: marketId,
-            stockCount: configuration.stockCount.rawValue,
-            firstStock: configuration.firstStock,
-            secondStock: configuration.secondStock
-        )
-
-        var fetchList = trackedMetas
-        if configuration.showPrimaryIndex, let primaryIndex, !fetchList.contains(where: { $0.id == primaryIndex.id }) {
-            fetchList.append(primaryIndex)
-        }
-
-        let snapshots = await loader.loadQuotesIfAppropriate(
-            for: fetchList,
-            allowNetworkFetch: !context.isPreview && (!trackedMetas.isEmpty || configuration.showPrimaryIndex),
-            anyMarketActive: eval.status.isTradingActive,
-            now: now
-        )
-        let primarySnap = primaryIndex
-            .flatMap { snapshots[$0.id] }
-            .map { QuoteSanitizer.markStaleIfNeeded($0, marketStatus: eval.status, now: now) }
-        let trackedItems = loader.buildTrackedItems(
-            instruments: trackedMetas,
-            snapshots: snapshots,
-            primaryEvaluation: eval,
-            at: now
-        )
-
-        return MarketCountdownEntry(
-            date: now,
-            evaluation: eval,
-            primaryIndex: primaryIndex,
-            primarySnapshot: primarySnap,
-            showPrimaryIndex: configuration.showPrimaryIndex,
-            trackedStocks: trackedItems,
-            changeFormat: configuration.changeFormat.toCore,
-            showExchangeLocalTime: configuration.showExchangeLocalTime,
-            config: cfg,
-            relevance: WidgetRelevanceHelper.relevance(for: eval, at: now)
-        )
-    }
-
-    public func timeline(for configuration: SelectMarketIntent, in context: Context) async -> Timeline<MarketCountdownEntry> {
-        let now = Date()
-        let loader = WidgetDataLoader()
-        let cfg = loader.config
-        let marketId = configuration.market?.marketId ?? cfg.pinnedMarket ?? cfg.complicationMarket
-        let primaryIndex = DefaultCatalog.indices(for: marketId).first
-        let trackedMetas = loader.resolveMarketCountdownStocks(
-            marketId: marketId,
-            stockCount: configuration.stockCount.rawValue,
-            firstStock: configuration.firstStock,
-            secondStock: configuration.secondStock
-        )
-
-        var fetchList = trackedMetas
-        if configuration.showPrimaryIndex, let primaryIndex, !fetchList.contains(where: { $0.id == primaryIndex.id }) {
-            fetchList.append(primaryIndex)
-        }
-
-        let initialEval = loader.evaluateMarket(marketId, at: now)
-        let snapshots = await loader.loadQuotesIfAppropriate(
-            for: fetchList,
-            allowNetworkFetch: !trackedMetas.isEmpty || configuration.showPrimaryIndex,
-            anyMarketActive: initialEval.status.isTradingActive,
-            now: now
-        )
-
-        let boundaryDates = loader.boundaryDates(for: marketId, from: now, limit: 16)
-        let dates = boundaryDates.isEmpty ? [now] : boundaryDates
-
-        let entries: [MarketCountdownEntry] = dates.map { entryDate in
-            let eval = loader.evaluateMarket(marketId, at: entryDate)
-            let primarySnap = primaryIndex
-                .flatMap { snapshots[$0.id] }
-                .map { QuoteSanitizer.markStaleIfNeeded($0, marketStatus: eval.status, now: entryDate) }
-            let trackedItems = loader.buildTrackedItems(
-                instruments: trackedMetas,
-                snapshots: snapshots,
-                primaryEvaluation: eval,
-                at: entryDate
-            )
-            return MarketCountdownEntry(
-                date: entryDate,
-                evaluation: eval,
-                primaryIndex: primaryIndex,
-                primarySnapshot: primarySnap,
-                showPrimaryIndex: configuration.showPrimaryIndex,
-                trackedStocks: trackedItems,
-                changeFormat: configuration.changeFormat.toCore,
-                showExchangeLocalTime: configuration.showExchangeLocalTime,
-                config: cfg,
-                relevance: WidgetRelevanceHelper.relevance(for: eval, at: entryDate)
-            )
-        }
-
-        let policy = WidgetTimelinePolicyHelper.reloadPolicy(
-            mode: cfg.providerMode,
-            anyMarketActive: initialEval.status.isTradingActive,
-            now: now
-        )
-        return Timeline(entries: entries, policy: policy)
-    }
-}
-
-@available(watchOS 10.0, iOS 17.0, *)
-public struct IndexChangeProvider: AppIntentTimelineProvider {
-    public init() {}
-
-    public func recommendations() -> [AppIntentRecommendation<SelectInstrumentIntent>] {
-        let featured: [InstrumentMetadata] = [
-            DefaultCatalog.indices(for: .xnas).first,
-            DefaultCatalog.indices(for: .xshg).first,
-            DefaultCatalog.indices(for: .xhkg).first,
-            DefaultCatalog.indices(for: .xtks).first,
-            DefaultCatalog.indices(for: .xkrx).first
-        ].compactMap { $0 }
-
-        return featured.map { meta in
-            var intent = SelectInstrumentIntent()
-            intent.instrument = InstrumentAppEntity(metadata: meta)
-            intent.changeFormat = .percent
-            return AppIntentRecommendation(intent: intent, description: "\(meta.displayNameZh) 涨跌")
-        }
-    }
-
-    public func placeholder(in context: Context) -> IndexChangeEntry {
-        WidgetPlaceholderFactory.indexChangeEntry()
-    }
-
-    public func snapshot(for configuration: SelectInstrumentIntent, in context: Context) async -> IndexChangeEntry {
-        let now = Date()
-        let loader = WidgetDataLoader()
-        let meta = loader.resolveInstrument(from: configuration.instrument)
-        let eval = loader.evaluateMarket(meta.marketId, at: now)
-        let snapshots = await loader.loadQuotesIfAppropriate(
-            for: [meta],
-            allowNetworkFetch: !context.isPreview,
-            anyMarketActive: eval.status.isTradingActive,
-            now: now
-        )
-        let adjusted = snapshots[meta.id].map {
-            QuoteSanitizer.markStaleIfNeeded($0, marketStatus: eval.status, now: now)
-        }
-        return IndexChangeEntry(
-            date: now,
-            metadata: meta,
-            evaluation: eval,
-            snapshot: adjusted,
-            changeFormat: configuration.changeFormat.toCore,
-            showExchangeLocalTime: loader.config.complicationShowExchangeTime,
-            config: loader.config,
-            relevance: WidgetRelevanceHelper.relevance(for: eval, at: now)
-        )
-    }
-
-    public func timeline(for configuration: SelectInstrumentIntent, in context: Context) async -> Timeline<IndexChangeEntry> {
-        let now = Date()
-        let loader = WidgetDataLoader()
-        let meta = loader.resolveInstrument(from: configuration.instrument)
-        let initialEval = loader.evaluateMarket(meta.marketId, at: now)
-        let snapshots = await loader.loadQuotesIfAppropriate(
-            for: [meta],
-            allowNetworkFetch: true,
-            anyMarketActive: initialEval.status.isTradingActive,
-            now: now
-        )
-        let rawSnap = snapshots[meta.id]
-
-        let boundaryDates = loader.boundaryDates(for: meta.marketId, from: now, limit: 12)
-        let dates = boundaryDates.isEmpty ? [now] : boundaryDates
-
-        let entries: [IndexChangeEntry] = dates.map { entryDate in
-            let eval = loader.evaluateMarket(meta.marketId, at: entryDate)
-            let adjusted = rawSnap.map {
-                QuoteSanitizer.markStaleIfNeeded($0, marketStatus: eval.status, now: entryDate)
-            }
-            return IndexChangeEntry(
-                date: entryDate,
-                metadata: meta,
-                evaluation: eval,
-                snapshot: adjusted,
-                changeFormat: configuration.changeFormat.toCore,
-                showExchangeLocalTime: loader.config.complicationShowExchangeTime,
-                config: loader.config,
-                relevance: WidgetRelevanceHelper.relevance(for: eval, at: entryDate)
-            )
-        }
-
-        let policy = WidgetTimelinePolicyHelper.reloadPolicy(
-            mode: loader.config.providerMode,
-            anyMarketActive: initialEval.status.isTradingActive,
-            now: now
-        )
-        return Timeline(entries: entries, policy: policy)
-    }
-}
-
-@available(watchOS 10.0, iOS 17.0, *)
-public struct WatchlistSummaryProvider: AppIntentTimelineProvider {
-    public init() {}
-
-    public func recommendations() -> [AppIntentRecommendation<WatchlistSummaryIntent>] {
-        var allIntent = WatchlistSummaryIntent()
-        allIntent.marketFilter = nil
-        allIntent.preferIndices = false
-        allIntent.changeFormat = .percent
-
-        var indexIntent = WatchlistSummaryIntent()
-        indexIntent.marketFilter = nil
-        indexIntent.preferIndices = true
-        indexIntent.changeFormat = .percent
-
-        return [
-            AppIntentRecommendation(intent: allIntent, description: "全球市场与自选摘要"),
-            AppIntentRecommendation(intent: indexIntent, description: "全球主要指数摘要")
-        ]
-    }
-
-    public func placeholder(in context: Context) -> WatchlistSummaryEntry {
-        WidgetPlaceholderFactory.watchlistSummaryEntry()
-    }
-
-    public func snapshot(for configuration: WatchlistSummaryIntent, in context: Context) async -> WatchlistSummaryEntry {
-        let now = Date()
-        let loader = WidgetDataLoader()
-        let filterMarket = configuration.marketFilter?.marketId
-        let evals = loader.relayEvaluations(filterMarket: filterMarket, at: now)
-        let instruments = loader.resolveSummaryInstruments(
-            filterMarket: filterMarket,
-            preferIndices: configuration.preferIndices
-        )
-        let anyActive = evals.contains { $0.status.isTradingActive }
-        let snapshots = await loader.loadQuotesIfAppropriate(
-            for: instruments,
-            allowNetworkFetch: !context.isPreview,
-            anyMarketActive: anyActive,
-            now: now
-        )
-        let items = buildItems(instruments: instruments, snapshots: snapshots, evaluations: evals, at: now)
-        return WatchlistSummaryEntry(
-            date: now,
-            relayEvaluations: evals,
-            items: items,
-            filterMarket: filterMarket,
-            changeFormat: configuration.changeFormat.toCore,
-            showExchangeLocalTime: loader.config.complicationShowExchangeTime,
-            config: loader.config,
-            relevance: WidgetRelevanceHelper.relevance(for: evals, at: now)
-        )
-    }
-
-    public func timeline(for configuration: WatchlistSummaryIntent, in context: Context) async -> Timeline<WatchlistSummaryEntry> {
-        let now = Date()
-        let loader = WidgetDataLoader()
-        let filterMarket = configuration.marketFilter?.marketId
-        let initialEvals = loader.relayEvaluations(filterMarket: filterMarket, at: now)
-        let anyActive = initialEvals.contains { $0.status.isTradingActive }
-
-        let instruments = loader.resolveSummaryInstruments(
-            filterMarket: filterMarket,
-            preferIndices: configuration.preferIndices
-        )
-        let snapshots = await loader.loadQuotesIfAppropriate(
-            for: instruments,
-            allowNetworkFetch: true,
-            anyMarketActive: anyActive,
-            now: now
-        )
-
-        let targetMarkets = filterMarket.map { [$0] }
-            ?? (loader.config.selectedMarkets.isEmpty ? MarketID.allCases : loader.config.selectedMarkets)
-        let dates = loader.mergedBoundaryDates(for: targetMarkets, from: now, limit: 12)
-
-        let entries: [WatchlistSummaryEntry] = dates.map { entryDate in
-            let evals = loader.relayEvaluations(filterMarket: filterMarket, at: entryDate)
-            let items = buildItems(instruments: instruments, snapshots: snapshots, evaluations: evals, at: entryDate)
-            return WatchlistSummaryEntry(
-                date: entryDate,
-                relayEvaluations: evals,
-                items: items,
-                filterMarket: filterMarket,
-                changeFormat: configuration.changeFormat.toCore,
-                showExchangeLocalTime: loader.config.complicationShowExchangeTime,
-                config: loader.config,
-                relevance: WidgetRelevanceHelper.relevance(for: evals, at: entryDate)
-            )
-        }
-
-        let policy = WidgetTimelinePolicyHelper.reloadPolicy(
-            mode: loader.config.providerMode,
-            anyMarketActive: anyActive,
-            now: now
-        )
-        return Timeline(entries: entries, policy: policy)
-    }
-
-    private func buildItems(
-        instruments: [InstrumentMetadata],
-        snapshots: [InstrumentID: QuoteSnapshot],
-        evaluations: [MarketEvaluation],
-        at date: Date
-    ) -> [WatchlistSummaryEntry.ItemSummary] {
-        let evalByMarket = Dictionary(uniqueKeysWithValues: evaluations.map { ($0.marketId, $0) })
-        return instruments.map { meta in
-            let status = evalByMarket[meta.marketId]?.status ?? .unknown
-            let adjusted = snapshots[meta.id].map {
-                QuoteSanitizer.markStaleIfNeeded($0, marketStatus: status, now: date)
-            }
-            return WatchlistSummaryEntry.ItemSummary(metadata: meta, snapshot: adjusted)
-        }
     }
 }
 
@@ -828,11 +738,14 @@ private struct WidgetDataLoader {
         return deduped.isEmpty ? [startDate] : deduped
     }
 
-    func resolveQuickTrackedStocks(marketId: MarketID) -> [InstrumentMetadata] {
+    func resolveQuickTrackedStocks(marketId: MarketID, preferMarketOnly: Bool) -> [InstrumentMetadata] {
         let count = max(0, min(2, config.complicationStockCount))
         guard count > 0 else { return [] }
 
-        var candidateIDs: [InstrumentID] = config.complicationStocks
+        var candidateIDs: [InstrumentID] = preferMarketOnly
+            ? config.complicationStocks.filter { metadata(for: $0).marketId == marketId }
+            : config.complicationStocks
+
         if marketId == .xnas {
             candidateIDs.append(contentsOf: [
                 InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
@@ -845,31 +758,18 @@ private struct WidgetDataLoader {
         return takeUniqueMetadata(from: candidateIDs, limit: count)
     }
 
-    func resolveMarketCountdownStocks(
-        marketId: MarketID,
-        stockCount: Int,
-        firstStock: InstrumentAppEntity?,
-        secondStock: InstrumentAppEntity?
-    ) -> [InstrumentMetadata] {
-        let count = max(0, min(2, stockCount))
-        guard count > 0 else { return [] }
-
-        var candidateIDs: [InstrumentID] = [
-            firstStock?.instrumentID,
-            secondStock?.instrumentID
-        ].compactMap { $0 }
-
-        candidateIDs.append(contentsOf: config.complicationStocks.filter { metadata(for: $0).marketId == marketId })
-        if marketId == .xnas {
-            candidateIDs.append(contentsOf: [
-                InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
-                InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "NVDA")
-            ])
+    func resolvePrimaryInstrument() -> InstrumentMetadata {
+        if let firstConfigured = config.complicationStocks.first {
+            return metadata(for: firstConfigured)
         }
-        candidateIDs.append(contentsOf: config.watchlist.filter { metadata(for: $0).marketId == marketId })
-        candidateIDs.append(contentsOf: DefaultCatalog.stocks(for: marketId).map(\.id))
-        candidateIDs.append(contentsOf: DefaultCatalog.indices(for: marketId).map(\.id))
-        return takeUniqueMetadata(from: candidateIDs, limit: count)
+        if let firstIndex = config.indexList.first {
+            return metadata(for: firstIndex)
+        }
+        if let firstDefault = DefaultCatalog.defaultIndices.first(where: { $0.id.rawValue == "XNAS:INDEX:SPX" })
+            ?? DefaultCatalog.defaultIndices.first {
+            return firstDefault
+        }
+        return DefaultCatalog.allInstruments[0]
     }
 
     func buildTrackedItems(
@@ -890,19 +790,6 @@ private struct WidgetDataLoader {
             }
             return WatchlistSummaryEntry.ItemSummary(metadata: meta, snapshot: adjusted)
         }
-    }
-
-    func resolveInstrument(from entity: InstrumentAppEntity?) -> InstrumentMetadata {
-        if let instrumentID = entity?.instrumentID {
-            return metadata(for: instrumentID)
-        }
-        if let firstIndex = config.indexList.first {
-            return metadata(for: firstIndex)
-        }
-        if let firstDefault = DefaultCatalog.defaultIndices.first(where: { $0.id.rawValue == "XNAS:INDEX:SPX" }) ?? DefaultCatalog.defaultIndices.first {
-            return firstDefault
-        }
-        return DefaultCatalog.allInstruments[0]
     }
 
     func resolveSummaryInstruments(filterMarket: MarketID?, preferIndices: Bool) -> [InstrumentMetadata] {

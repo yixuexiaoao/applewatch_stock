@@ -127,7 +127,6 @@ targets:
       - package: MarketUI
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
-      - sdk: AppIntents.framework
 
 schemes:
   # Package tests (`MarketCoreTests` / `MarketUITests`) are executed via `swift test --package-path Packages/MarketCore` and `Packages/MarketUI`.

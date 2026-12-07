@@ -4,6 +4,36 @@
 
 ---
 
+## [1.1.1] - 2026-12-07
+
+### 修复
+
+- **小组件彻底去除 `AppIntents` 依赖，改为全纯静态 `StaticConfiguration` (`Widgets/Watch/`, `project.yml`)**：
+  - 将 `MarketClockQuickWidget`（股市时钟与自选）、`MarketCountdownWidget`（美股全时段时钟）、`IndexChangeWidget`（指数与个股涨跌）与 `WatchlistSummaryWidget`（全球市场与自选摘要）全部切换为纯 `StaticConfiguration` + `TimelineProvider`，移除 `Widgets/Watch/Intents/WidgetConfigurationIntents.swift` 与 `MarketWristWatchWidgets` 对 `AppIntents.framework` 的链接。
+  - 彻底消除 Xcode 生成 `Metadata.appintents/` 后因 WatchBridge 重签改写 `CFBundleIdentifier` 导致扩展元数据失配、被 watchOS `chronod` 静默忽略的风险。
+- **自动识别 WatchBridge 分配的 App Group 共享容器 (`Packages/MarketCore/`)**：
+  - `SharedContainerResolver` 新增 `derivedCompanionAppGroupID(from:)`，当未在 `Info.plist` 显式配置 `MWAppGroupID` 时，自动根据 Watch App / `.appex` 运行时 `CFBundleIdentifier` 推导 WatchBridge 分配的 `group.<主BundleID>`，使手表设置与小组件共享配置；若免费账号未授予 App Group 则零报错降级回独立沙箱。
+
+### 新增
+
+- **手表端 `.appex` 本地体检诊断 (`Apps/Watch/`)**：
+  - `WatchAppState` 新增 `inspectLocalWidgetExtensionHealth()`，`WatchSettingsView`「表盘组件状态与体检」分组直接展示本机版本、共享组状态、`PlugIns/MarketWristWatchWidgets.appex` 是否存在、Bundle ID 层级匹配、`NSExtensionPointIdentifier`、可执行权限、描述文件 `embedded.mobileprovision` 大小、`_CodeSignature` 签名、日历文件数量及 `Metadata.appintents` 状态，并同步写入脱敏诊断日志。
+- **IPA 清单增强与纯静态门禁 (`Scripts/`)**：
+  - `Scripts/package_unsigned_ipa.sh` 断言 `.appex` 内不存在 `Metadata.appintents`，并将完整 `Widget Info.plist` 与 `.appex` 文件清单输出至 `build/ipa-manifest.txt`；`Scripts/verify_swift_static.py` 同步升级 `1.1.1 (3)` 与纯静态小组件校验。
+
+### 验证
+
+> 以下验证均在本机 Windows 环境实际执行并观察到通过输出：
+
+- **脚本语法、静态交叉校验与测试**：Git Bash `bash -n Scripts/package_unsigned_ipa.sh` 通过（纯 LF 无 CRLF）；`.venv\Scripts\python.exe Scripts/verify_swift_static.py` 退出码 0（51 个 Swift 文件词法与括号平衡、0 违规、0 处 `AppIntents` 残留、0 敏感信息泄露）；`.venv\Scripts\python.exe Scripts/validate_calendars.py --require-tzdata` 退出码 0；`.venv\Scripts\python.exe -m pytest Tests/Python Server/tests -v` 共 **26 passed**。
+
+### 待 CI 与真机实测项
+
+- **GitHub Actions macOS Runner**：`swift test`（含新增 `derivedCompanionAppGroupID` 单测）、`xcodegen generate`、Xcode 16 iOS/watchOS 模拟器编译、真机无签 `xcodebuild archive` 及 `MarketWrist-unsigned-companion-ipa` 产出验证。
+- **Apple Watch 真机联调**：WatchBridge 安装 v1.1.1 后检查表盘复杂功能/智能叠放可见性及「设置 → 表盘组件状态与体检」真机输出。
+
+---
+
 ## [1.1.0] - 2026-12-07
 
 ### 新增

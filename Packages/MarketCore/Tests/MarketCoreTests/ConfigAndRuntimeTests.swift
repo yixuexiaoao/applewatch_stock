@@ -145,6 +145,20 @@ final class ConfigAndRuntimeTests: XCTestCase {
         XCTAssertFalse(resolved.isAppGroup)
         XCTAssertTrue(FileManager.default.fileExists(atPath: resolved.url.path))
 
+        XCTAssertEqual(
+            SharedContainerResolver.derivedCompanionAppGroupID(from: "com.marketwrist.app.TEAM123"),
+            "group.com.marketwrist.app.TEAM123"
+        )
+        XCTAssertEqual(
+            SharedContainerResolver.derivedCompanionAppGroupID(from: "com.marketwrist.app.TEAM123.watchkitapp"),
+            "group.com.marketwrist.app.TEAM123"
+        )
+        XCTAssertEqual(
+            SharedContainerResolver.derivedCompanionAppGroupID(from: "com.marketwrist.app.TEAM123.watchkitapp.widgets"),
+            "group.com.marketwrist.app.TEAM123"
+        )
+        XCTAssertNil(SharedContainerResolver.derivedCompanionAppGroupID(from: "com.apple.dt.xctest.tool"))
+
         let store = InMemorySecretStore()
         try store.save("td-key-123", for: .twelveDataAPIKey)
         XCTAssertEqual(try store.load(for: .twelveDataAPIKey), "td-key-123")

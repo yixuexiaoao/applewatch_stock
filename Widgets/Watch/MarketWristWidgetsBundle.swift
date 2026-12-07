@@ -12,6 +12,8 @@ struct MarketWristWidgetsBundle: WidgetBundle {
     }
 }
 
+/// Primary customizable clock & 0–2 watchlist complication driven by Watch/iPhone Settings (`UserConfig`).
+/// Uses pure `StaticConfiguration` (no AppIntents metadata) for maximum reliability under WatchBridge & Personal Team signing.
 @available(watchOS 10.0, *)
 public struct MarketClockQuickWidget: Widget {
     public let kind: String = "MarketClockQuick"
@@ -26,7 +28,7 @@ public struct MarketClockQuickWidget: Widget {
             MarketCountdownWidgetView(entry: entry)
         }
         .configurationDisplayName("股市时钟与自选")
-        .description("直接显示所选股市当地时间、早盘/开盘/夜盘倒计时与自选涨跌。")
+        .description("显示所选股市当地时间、早盘/开盘/夜盘倒计时与自选涨跌（在手表设置页切换市场与股票）。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,
@@ -36,6 +38,8 @@ public struct MarketClockQuickWidget: Widget {
     }
 }
 
+/// Dedicated US market all-session clock (`XNAS`) displaying ET local time, overnight/pre-market/regular/after-hours
+/// phase countdowns, and up to 2 US stocks without requiring AppIntent configuration.
 @available(watchOS 10.0, *)
 public struct MarketCountdownWidget: Widget {
     public let kind: String = "MarketCountdown"
@@ -43,15 +47,14 @@ public struct MarketCountdownWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        AppIntentConfiguration(
+        StaticConfiguration(
             kind: kind,
-            intent: SelectMarketIntent.self,
             provider: MarketCountdownProvider()
         ) { entry in
             MarketCountdownWidgetView(entry: entry)
         }
-        .configurationDisplayName("市场交易时钟")
-        .description("显示选定全球股市的开闭市状态与下一节点倒计时。")
+        .configurationDisplayName("美股全时段时钟")
+        .description("直显美股当地时间与夜盘/早盘/正盘/盘后倒计时及美股自选涨跌。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,
@@ -61,6 +64,7 @@ public struct MarketCountdownWidget: Widget {
     }
 }
 
+/// Focused index or stock quote complication driven by the first configured complication instrument or default index.
 @available(watchOS 10.0, *)
 public struct IndexChangeWidget: Widget {
     public let kind: String = "IndexChange"
@@ -68,15 +72,14 @@ public struct IndexChangeWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        AppIntentConfiguration(
+        StaticConfiguration(
             kind: kind,
-            intent: SelectInstrumentIntent.self,
             provider: IndexChangeProvider()
         ) { entry in
             IndexChangeWidgetView(entry: entry)
         }
         .configurationDisplayName("指数与个股涨跌")
-        .description("展示指定主要指数或自选股的涨跌幅与实时/延迟状态。")
+        .description("展示主指数或首选自选股的涨跌金额/百分比与市场阶段。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,
@@ -86,6 +89,7 @@ public struct IndexChangeWidget: Widget {
     }
 }
 
+/// Multi-market global relay + top 2 watchlist summary complication.
 @available(watchOS 10.0, *)
 public struct WatchlistSummaryWidget: Widget {
     public let kind: String = "WatchlistSummary"
@@ -93,15 +97,14 @@ public struct WatchlistSummaryWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        AppIntentConfiguration(
+        StaticConfiguration(
             kind: kind,
-            intent: WatchlistSummaryIntent.self,
             provider: WatchlistSummaryProvider()
         ) { entry in
             WatchlistSummaryWidgetView(entry: entry)
         }
         .configurationDisplayName("全球市场与自选摘要")
-        .description("在一块组件上查看多市场接力状态与自选涨跌摘要。")
+        .description("在一块组件上查看全球多市场接力状态与自选涨跌摘要。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,

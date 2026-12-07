@@ -537,6 +537,12 @@ def _check_watch_widget_v1_1_rules(repo_root: Path) -> list[str]:
     combined_widget_code = "\n".join(code_by_rel.values())
     if "Bundle.module" in combined_widget_code:
         errors.append("Widgets/Watch must never access `Bundle.module` directly (.appex crash risk)")
+    for forbidden_intent_token in ("import AppIntents", "AppIntentConfiguration", "WidgetConfigurationIntent"):
+        if forbidden_intent_token in combined_widget_code:
+            errors.append(
+                f"Widgets/Watch must remain pure StaticConfiguration without `{forbidden_intent_token}` "
+                "(avoids WatchBridge Bundle ID rewrite mismatch with Metadata.appintents)"
+            )
 
     bundle_code = code_by_rel.get("Widgets/Watch/MarketWristWidgetsBundle.swift", "")
     if not bundle_code:
@@ -738,14 +744,14 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
         return errors
 
     version_str = version_path.read_text(encoding="utf-8").strip()
-    if version_str != "1.1.0":
-        errors.append(f"VERSION must be '1.1.0', got {version_str!r}")
+    if version_str != "1.1.1":
+        errors.append(f"VERSION must be '1.1.1', got {version_str!r}")
 
     xcconfig_text = xcconfig_path.read_text(encoding="utf-8")
     for expected_line in (
         "MW_BUNDLE_ID_PREFIX = com.marketwrist",
         f"MW_MARKETING_VERSION = {version_str}",
-        "MW_BUILD_NUMBER = 2",
+        "MW_BUILD_NUMBER = 3",
         '#include? "LocalSigning.xcconfig"',
     ):
         if expected_line not in xcconfig_text:
@@ -853,8 +859,11 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
                 isinstance(dep, dict) and dep.get("sdk") == "AppIntents.framework"
                 for dep in deps
             )
-            if not has_app_intents_sdk:
-                errors.append("Target MarketWristWatchWidgets dependencies must include `sdk: AppIntents.framework`")
+            if has_app_intents_sdk:
+                errors.append(
+                    "Target MarketWristWatchWidgets must not link `sdk: AppIntents.framework` "
+                    "(pure StaticConfiguration for WatchBridge compatibility)"
+                )
 
         # Verify plist and entitlements parse cleanly
         plist_abs = repo_root / spec["info_plist"]

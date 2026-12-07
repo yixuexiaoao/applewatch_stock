@@ -80,6 +80,11 @@ for cal_mic in XSHG XHKG XNAS XTKS XKRX; do
   fi
 done
 
+if [[ -e "${WIDGET_APPEX}/Metadata.appintents" ]]; then
+  echo "ERROR: Unexpected Metadata.appintents inside ${WIDGET_APPEX}; watch widgets must remain pure StaticConfiguration for WatchBridge compatibility" >&2
+  exit 1
+fi
+
 WATCH_CALENDARS_STATUS="not bundled in Watch.app"
 watch_cal_count=0
 for cal_mic in XSHG XHKG XNAS XTKS XKRX; do
@@ -153,6 +158,9 @@ print(f"Widget Bundle ID    : {widget_id}")
 print(f"Widget Display Name : {widget_display_name}")
 print(f"Widget Ext Point    : {ext_point}")
 print(f"Marketing Version   : {short_ver} ({build_ver})")
+print("Widget Info.plist   :")
+for k in sorted(widget_info.keys()):
+    print(f"  - {k}: {widget_info[k]!r}")
 PYEOF
 )"
 
@@ -224,6 +232,8 @@ with zipfile.ZipFile(ipa_path, "r") as zf:
         sys.exit(1)
     file_count = len(names)
     has_cal_bundle = any("MarketCore_MarketCore.bundle" in n for n in names)
+    widget_prefix = "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/"
+    widget_entries = sorted(n[len(widget_prefix):] for n in names if n.startswith(widget_prefix) and n != widget_prefix)
 
 print(f"IPA File            : {ipa_path.name}")
 print(f"IPA Size            : {size_bytes} bytes ({size_mb:.2f} MB)")
@@ -231,6 +241,10 @@ print(f"IPA SHA-256         : {sha256}")
 print(f"Zip Entry Count     : {file_count}")
 print(f"MarketCore Bundle   : {'present' if has_cal_bundle else 'embedded/static'}")
 print("Widget Calendars    : 5/5 present in .appex (XSHG, XHKG, XNAS, XTKS, XKRX)")
+print("Widget AppIntents   : none (pure StaticConfiguration)")
+print(f"Widget .appex Files ({len(widget_entries)}):")
+for entry_name in widget_entries[:40]:
+    print(f"  - {entry_name}")
 PYEOF
 )"
 

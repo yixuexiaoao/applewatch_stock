@@ -15,16 +15,47 @@ public struct ResolvedContainer: Sendable, Equatable {
 /// to local `Application Support/MarketWrist` when Personal Team or re-signing lacks entitlements.
 public enum SharedContainerResolver {
     public static var defaultAppGroupID: String {
-        guard let raw = Bundle.main.object(forInfoDictionaryKey: "MWAppGroupID") as? String else {
-            return ""
+        if let raw = Bundle.main.object(forInfoDictionaryKey: "MWAppGroupID") as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty,
+               trimmed != "$(MW_APP_GROUP_ID)",
+               !trimmed.hasPrefix("$(") {
+                return trimmed
+            }
         }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              trimmed != "$(MW_APP_GROUP_ID)",
-              !trimmed.hasPrefix("$(") else {
-            return ""
+        return derivedCompanionAppGroupID(from: Bundle.main.bundleIdentifier) ?? ""
+    }
+
+    /// Derives the WatchBridge / re-signing auto-assigned App Group ID (`group.<main_bundle_id>`)
+    /// from the runtime `CFBundleIdentifier` of the iOS app, Watch app, or Watch widget extension.
+    public static func derivedCompanionAppGroupID(from bundleIdentifier: String?) -> String? {
+        guard let raw = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else {
+            return nil
         }
-        return trimmed
+
+        let lower = raw.lowercased()
+        let isWatchHierarchy = lower.hasSuffix(".watchkitapp.widgets")
+            || lower.hasSuffix(".watchkitapp")
+            || lower.contains("marketwrist")
+        guard isWatchHierarchy else {
+            return nil
+        }
+
+        let rootID: String
+        if let range = raw.range(of: ".watchkitapp.widgets", options: [.caseInsensitive, .anchored, .backwards]) {
+            rootID = String(raw[..<range.lowerBound])
+        } else if let range = raw.range(of: ".watchkitapp", options: [.caseInsensitive, .anchored, .backwards]) {
+            rootID = String(raw[..<range.lowerBound])
+        } else {
+            rootID = raw
+        }
+
+        let dotCount = rootID.filter { $0 == "." }.count
+        guard !rootID.isEmpty, dotCount >= 2 else {
+            return nil
+        }
+        return "group.\(rootID)"
     }
 
     public static func resolveContainer(
