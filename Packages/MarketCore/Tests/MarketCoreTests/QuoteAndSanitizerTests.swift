@@ -260,7 +260,7 @@ final class QuoteAndSanitizerTests: XCTestCase {
                 "price": 243.5,
                 "currency": "USD",
                 "previousRegularClose": 240.0,
-                "sourceTimestamp": "2026-12-07T15:00:00Z",
+                "sourceTimestamp": "2026-12-07T13:08:20Z",
                 "provider": "marketwrist-server",
                 "quality": "DELAYED",
                 "delaySeconds": 900
@@ -272,7 +272,7 @@ final class QuoteAndSanitizerTests: XCTestCase {
 
         let quotes = try await provider.fetchQuotes(for: [aapl], clock: clock)
         XCTAssertEqual(quotes.count, 1)
-        XCTAssertEqual(quotes[0].price, 243.5)
+        XCTAssertEqual(quotes.first?.price, 243.5)
 
         MockQuoteURLProtocol.setHandler { request in
             XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "\"v1-etag\"")

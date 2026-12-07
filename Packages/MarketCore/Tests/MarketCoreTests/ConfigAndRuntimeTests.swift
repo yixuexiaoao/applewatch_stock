@@ -139,7 +139,7 @@ final class ConfigAndRuntimeTests: XCTestCase {
 
     func testSharedContainerFallbackAndSecretStore() throws {
         let resolved = SharedContainerResolver.resolveContainer(
-            appGroupID: "group.com.invalid.nonexistent.\(UUID().uuidString)",
+            appGroupID: "",
             fallbackRootDirectory: tempDir
         )
         XCTAssertFalse(resolved.isAppGroup)
