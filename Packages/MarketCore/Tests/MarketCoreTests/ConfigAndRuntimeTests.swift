@@ -37,6 +37,9 @@ final class ConfigAndRuntimeTests: XCTestCase {
         XCTAssertEqual(migrated.selectedMarkets, [.xnas, .xhkg])
         XCTAssertEqual(migrated.complicationStyle, .ringStocks)
         XCTAssertEqual(MarketID.xnas.singleCharTag, "美")
+        XCTAssertEqual(PhaseGuidance(phaseBadgeZh: "周末休市", nextEventLabelZh: "距夜盘", nextEventDate: nil).compactPhaseBadgeZh, "休市")
+        XCTAssertEqual(PhaseGuidance(phaseBadgeZh: "收盘竞价", nextEventLabelZh: "随机收市", nextEventDate: nil).compactPhaseBadgeZh, "收竞")
+        XCTAssertEqual(PhaseGuidance(phaseBadgeZh: "夜盘", nextEventLabelZh: "距早盘", nextEventDate: nil).compactPhaseBadgeZh, "夜盘")
 
         // Higher revision wins (reinstall restore scenario)
         let localFresh = UserConfig.default

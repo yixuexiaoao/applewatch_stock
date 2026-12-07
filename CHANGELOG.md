@@ -4,6 +4,37 @@
 
 ---
 
+## [1.3.0] - 2026-12-07
+
+### 修复
+
+- **彻底修复图文表盘边角 `04...` 截断与圆环底部挤压 (`Widgets/Watch/Views/`, `Packages/MarketCore/`, `Packages/MarketUI/`)**：
+  - 新增 `PhaseGuidance.compactPhaseBadgeZh`（严格 ≤ 2 个汉字，将 `周末休市`/`已闭市` 统一为 `休市`、`收盘竞价` 统一为 `收竞`、`节假日` 统一为 `假日`）与 `MarketFormatters.ultraCompactCountdownString`（严格 ≤ 3 字符，如 `24m`、`2h`、`12h`、`2d`）。
+  - 图文表盘角落弧形 `Gauge` 改为左端显示 2 字阶段（如 `夜盘`）、右端显示 ≤ 3 字符剩余倒计时（如 `24m`），彻底消除 5 字符 `04:00` 在弧形端点被裁成 `04...` 的问题。
+  - 圆形与矩形左侧 `Gauge(.accessoryCircular)` 圆环底部缺口改为单字市场标识（`美/A/港/日/韩`），精确结束时间（如 `→04:00`）移至矩形右侧数字时间旁完整呈现，确保所有槽位 40–49mm 全尺寸零截断。
+- **修复表盘当地时间与手表时钟不同步（慢几分钟）问题 (`Widgets/Watch/Providers/`)**：
+  - `WidgetDataLoader` 新增 `liveClockTimelineDates` 与 `mergedLiveClockTimelineDates`，为所有手表小组件预生成未来 **60 分钟逐整分钟对齐**的 Timeline 条目及后续交易时段边界节点，并调整纯时钟重载周期为 55 分钟（活跃行情为 15 分钟），确保交易所当地时间、圆环进度与剩余分钟随 Apple Watch 时钟逐分钟精准跳动。
+- **修复黑色 OLED 表盘夜盘文字偏暗问题 (`Packages/MarketUI/`)**：
+  - 将 `MarketTheme` 中 `.overnight` 语义色由深靛蓝（`.indigo`）升级为高对比度亮青色（`.cyan`），并优化角落内角休市态亮度，确保暗色表盘边缘清晰可读。
+
+### 优化
+
+- **iPhone 预览实验室与单测同步**：
+  - `ComplicationPreviewView` 同步 1.3.0 边角与圆环排布；新增 `compactPhaseBadgeZh` 与 `ultraCompactCountdownString` 单元测试；版本升至 `1.3.0`（Build `5`）并发布 `v1.3.0` 正式版标签。
+
+### 验证
+
+> 以下验证均在本机 Windows 环境实际执行并观察到通过输出：
+
+- **脚本语法、静态交叉校验与测试**：Git Bash `bash -n Scripts/package_unsigned_ipa.sh` 通过；`.venv\Scripts\python.exe Scripts/verify_swift_static.py` 退出码 0（51 个 Swift 文件词法与括号平衡、0 违规、0 敏感信息泄露，`VERSION` 1.3.0 / `Base.xcconfig` Build 5 全量对齐）；`.venv\Scripts\python.exe Scripts/validate_calendars.py --require-tzdata` 退出码 0；`.venv\Scripts\python.exe -m pytest Tests/Python Server/tests -v` 共 **26 passed**。
+
+### 待 CI 与真机实测项
+
+- **GitHub Actions macOS Runner（`main` 及 `v1.3.0` Release）**：`swift test`、`xcodegen generate`、Xcode 16 iOS/watchOS 模拟器编译、真机无签归档、无签 Companion IPA 校验及 GitHub Release `v1.3.0` 自动发布。
+- **Apple Watch 图文表盘实机复核**：确认角落槽位 `美 / 03:36` + `夜盘 ━━━● 24m` 完整无截断且逐分钟实时跳动。
+
+---
+
 ## [1.2.0] - 2026-12-07
 
 ### 新增

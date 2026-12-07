@@ -95,7 +95,7 @@ public struct WatchlistSummaryWidgetView: View {
                 Text("\(first.metadata.displayNameZh) · \(activeCount)市交易")
             } else if let lead = entry.relayEvaluations.first {
                 let localHHmm = MarketFormatters.timeString(entry.date, mode: .exchange, exchangeTimeZone: lead.timeZone)
-                Text("\(lead.shortCode)\(lead.phaseGuidance.phaseBadgeZh) \(localHHmm)")
+                Text("\(lead.shortCode)\(lead.phaseGuidance.compactPhaseBadgeZh) \(localHHmm)")
             } else {
                 Text("全球 \(activeCount)/\(entry.relayEvaluations.count) 开市")
             }
@@ -147,7 +147,7 @@ public struct WatchlistSummaryWidgetView: View {
                     Text(eval.marketId.singleCharTag)
                         .fontWeight(.bold)
                         .widgetAccentable()
-                    Text(eval.phaseGuidance.phaseBadgeZh)
+                    Text(eval.phaseGuidance.compactPhaseBadgeZh)
                         .foregroundStyle(MarketTheme.statusColor(for: eval.status))
                 }
                 .font(.caption2)

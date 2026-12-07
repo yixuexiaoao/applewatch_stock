@@ -88,26 +88,24 @@ public struct MarketCountdownWidgetView: View {
             .tint(trendColor)
             .widgetAccentable()
         } else {
-            let endLabel = targetClockHHmm(eval: eval, guidance: guidance) ?? eval.marketId.singleCharTag
-            let remaining = compactRemainingString(eval: eval, guidance: guidance)
+            let remaining = ultraCompactRemainingString(eval: eval, guidance: guidance)
 
             Gauge(value: eval.ringProgress, in: 0.0...1.0) {
-                Text(endLabel)
-                    .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                Text(eval.marketId.singleCharTag)
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(brightCornerAccent(for: eval))
             } currentValueLabel: {
                 VStack(spacing: -1) {
-                    Text(guidance.phaseBadgeZh)
+                    Text(guidance.compactPhaseBadgeZh)
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(statusColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Text(remaining)
-                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.75)
                 }
             }
             .gaugeStyle(.accessoryCircular)
@@ -116,65 +114,69 @@ public struct MarketCountdownWidgetView: View {
         }
     }
 
-    // MARK: - Corner Complication (Zero Duplicate Time + Curved Progress Gauge)
+    // MARK: - Corner Complication (Zero Duplicate Time, Zero "04..." Truncation, Crisp OLED Contrast)
 
     @ViewBuilder
     private var cornerView: some View {
         let eval = entry.evaluation
         let guidance = eval.phaseGuidance
         let statusColor = eval.calendarStale ? Color.orange : MarketTheme.statusColor(for: eval.status)
+        let cornerAccent = brightCornerAccent(for: eval)
         let localHHmm = exchangeHHmm(eval: eval)
-        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance)
-        let remaining = compactRemainingString(eval: eval, guidance: guidance)
+        let ultraRemaining = ultraCompactRemainingString(eval: eval, guidance: guidance)
+        let compactBadge = guidance.compactPhaseBadgeZh
 
-        VStack(spacing: 0) {
+        VStack(spacing: -1) {
             if eval.calendarStale {
-                Text(eval.shortCode)
+                Text(eval.marketId.singleCharTag)
                     .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.orange)
                     .widgetAccentable()
                 Text("--:--")
-                    .font(.system(size: 10.5).monospacedDigit())
+                    .font(.system(size: 11).monospacedDigit())
             } else if entry.showExchangeLocalTime {
                 Text(eval.marketId.singleCharTag)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(statusColor)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(cornerAccent)
                     .widgetAccentable()
                     .lineLimit(1)
                 Text(localHHmm)
                     .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.78)
             } else {
                 Text(eval.shortCode)
                     .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(statusColor)
+                    .foregroundStyle(cornerAccent)
                     .widgetAccentable()
                     .lineLimit(1)
-                Text(remaining)
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                Text(ultraRemaining)
+                    .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.78)
             }
         }
         .widgetLabel {
             if eval.calendarStale {
                 Text("日历待更新")
-            } else if let endHHmm,
+            } else if guidance.nextEventDate != nil,
                       (entry.layoutStyle == .ringStocks || entry.layoutStyle == .timelineBar) {
                 Gauge(value: eval.ringProgress, in: 0.0...1.0) {
                     Text(eval.shortCode)
                 } currentValueLabel: {
-                    Text(remaining)
+                    Text(ultraRemaining)
                 } minimumValueLabel: {
-                    Text(guidance.phaseBadgeZh)
+                    Text(compactBadge)
                 } maximumValueLabel: {
-                    Text(endHHmm)
+                    Text(ultraRemaining)
                 }
                 .tint(statusColor)
             } else if guidance.nextEventDate != nil {
-                Text("\(guidance.phaseBadgeZh)·\(guidance.nextEventLabelZh)\(remaining)")
+                Text("\(compactBadge)·\(guidance.nextEventLabelZh)\(ultraRemaining)")
             } else {
-                Text("\(eval.shortCode)·\(guidance.phaseBadgeZh)")
+                Text("\(eval.shortCode)·\(compactBadge)")
             }
         }
     }
@@ -250,28 +252,28 @@ public struct MarketCountdownWidgetView: View {
         }
     }
 
-    /// Style 1 (Default): Left circular phase ring (phase + remaining + end time) + right digital time & 0–2 stocks.
+    /// Style 1 (Default): Left circular phase ring (phase + remaining + market badge) + right live time, end time & 0–2 stocks.
     @ViewBuilder
     private func ringStocksRectangular(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
         let statusColor = MarketTheme.statusColor(for: eval.status)
         let localHHmm = exchangeHHmm(eval: eval)
-        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance) ?? "--:--"
+        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance)
         let remaining = compactRemainingString(eval: eval, guidance: guidance)
+        let ultraRemaining = ultraCompactRemainingString(eval: eval, guidance: guidance)
 
         HStack(alignment: .center, spacing: 7) {
             Gauge(value: eval.ringProgress, in: 0.0...1.0) {
-                Text(endHHmm)
-                    .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                Text(eval.marketId.singleCharTag)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(brightCornerAccent(for: eval))
             } currentValueLabel: {
                 VStack(spacing: -1) {
-                    Text(guidance.phaseBadgeZh)
+                    Text(guidance.compactPhaseBadgeZh)
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(statusColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
-                    Text(remaining)
+                    Text(ultraRemaining)
                         .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -289,20 +291,29 @@ public struct MarketCountdownWidgetView: View {
                         Text(localHHmm)
                             .font(.system(size: 13.5, weight: .bold, design: .rounded).monospacedDigit())
                             .lineLimit(1)
-                        Text(eval.shortCode)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(statusColor)
-                            .lineLimit(1)
+                        if let endHHmm {
+                            Text("→\(endHHmm)")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(statusColor)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        } else {
+                            Text(eval.shortCode)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(statusColor)
+                                .lineLimit(1)
+                        }
                     } else {
                         Text(eval.shortCode)
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(statusColor)
                             .lineLimit(1)
-                        Text("\(guidance.nextEventLabelZh)\(remaining)")
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.78)
+                        if let endHHmm {
+                            Text("→\(endHHmm)")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -320,11 +331,11 @@ public struct MarketCountdownWidgetView: View {
                         compactStockRow(single)
                     }
                 } else {
-                    Text("\(guidance.nextEventLabelZh) \(remaining)")
+                    Text("\(eval.shortCode)·\(guidance.nextEventLabelZh)\(remaining)")
                         .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.78)
                     Text(compactScheduleHint(eval: eval, guidance: guidance))
                         .font(.system(size: 10).monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -637,6 +648,23 @@ public struct MarketCountdownWidgetView: View {
             return "--"
         }
         return MarketFormatters.compactCountdownString(from: entry.date, to: target)
+    }
+
+    private func ultraCompactRemainingString(eval: MarketEvaluation, guidance: PhaseGuidance) -> String {
+        guard let target = guidance.nextEventDate ?? eval.primaryCountdownTarget else {
+            return "--"
+        }
+        return MarketFormatters.ultraCompactCountdownString(from: entry.date, to: target)
+    }
+
+    private func brightCornerAccent(for eval: MarketEvaluation) -> Color {
+        if eval.calendarStale {
+            return .orange
+        }
+        if eval.status.isClosed {
+            return .white.opacity(0.85)
+        }
+        return MarketTheme.statusColor(for: eval.status)
     }
 
     private func nextBoundaryShortTitle(guidance: PhaseGuidance) -> String {

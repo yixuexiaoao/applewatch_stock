@@ -307,8 +307,12 @@ public struct IndexChangeProvider: TimelineProvider {
         )
         let rawSnap = snapshots[meta.id]
 
-        let boundaryDates = loader.boundaryDates(for: meta.marketId, from: now, limit: 12)
-        let dates = boundaryDates.isEmpty ? [now] : boundaryDates
+        let dates = loader.liveClockTimelineDates(
+            for: meta.marketId,
+            from: now,
+            minuteHorizon: 60,
+            extraBoundaries: 6
+        )
 
         let entries: [IndexChangeEntry] = dates.map { entryDate in
             let eval = loader.evaluateMarket(meta.marketId, at: entryDate)
@@ -404,7 +408,12 @@ public struct WatchlistSummaryProvider: TimelineProvider {
         )
 
         let targetMarkets = loader.config.selectedMarkets.isEmpty ? MarketID.allCases : loader.config.selectedMarkets
-        let dates = loader.mergedBoundaryDates(for: targetMarkets, from: now, limit: 12)
+        let dates = loader.mergedLiveClockTimelineDates(
+            for: targetMarkets,
+            from: now,
+            minuteHorizon: 60,
+            extraBoundaries: 6
+        )
 
         let entries: [WatchlistSummaryEntry] = dates.map { entryDate in
             let evals = loader.relayEvaluations(filterMarket: nil, at: entryDate)
@@ -537,8 +546,12 @@ private enum MarketClockBuilder {
             now: now
         )
 
-        let boundaryDates = loader.boundaryDates(for: marketId, from: now, limit: 16)
-        let dates = boundaryDates.isEmpty ? [now] : boundaryDates
+        let dates = loader.liveClockTimelineDates(
+            for: marketId,
+            from: now,
+            minuteHorizon: 60,
+            extraBoundaries: 6
+        )
 
         let entries: [MarketCountdownEntry] = dates.map { entryDate in
             let eval = loader.evaluateMarket(marketId, at: entryDate)
@@ -765,6 +778,71 @@ private struct WidgetDataLoader {
             limit: limit,
             includeOvernight: config.usIncludeOvernight
         )
+    }
+
+    /// Generates exact 1-minute-aligned entries across `minuteHorizon` minutes so exchange local time,
+    /// phase progress rings, and remaining-minute badges stay synchronized with the Apple Watch clock,
+    /// followed by upcoming session phase boundaries for offline longevity.
+    func liveClockTimelineDates(
+        for marketId: MarketID,
+        from startDate: Date,
+        minuteHorizon: Int = 60,
+        extraBoundaries: Int = 6
+    ) -> [Date] {
+        var all: [Date] = [startDate]
+        let nextWholeMinute = Date(timeIntervalSince1970: floor(startDate.timeIntervalSince1970 / 60.0) * 60.0 + 60.0)
+        for step in 0..<max(1, minuteHorizon) {
+            all.append(nextWholeMinute.addingTimeInterval(Double(step) * 60.0))
+        }
+        let horizonEnd = nextWholeMinute.addingTimeInterval(Double(max(1, minuteHorizon)) * 60.0)
+        let boundaries = boundaryDates(for: marketId, from: startDate, limit: extraBoundaries + 4)
+        var addedExtra = 0
+        for boundary in boundaries {
+            if boundary <= horizonEnd {
+                all.append(boundary)
+            } else if addedExtra < extraBoundaries {
+                all.append(boundary)
+                addedExtra += 1
+            }
+        }
+        return deduplicateSortedDates(all)
+    }
+
+    func mergedLiveClockTimelineDates(
+        for markets: [MarketID],
+        from startDate: Date,
+        minuteHorizon: Int = 60,
+        extraBoundaries: Int = 6
+    ) -> [Date] {
+        var all: [Date] = [startDate]
+        let nextWholeMinute = Date(timeIntervalSince1970: floor(startDate.timeIntervalSince1970 / 60.0) * 60.0 + 60.0)
+        for step in 0..<max(1, minuteHorizon) {
+            all.append(nextWholeMinute.addingTimeInterval(Double(step) * 60.0))
+        }
+        let horizonEnd = nextWholeMinute.addingTimeInterval(Double(max(1, minuteHorizon)) * 60.0)
+        let boundaries = mergedBoundaryDates(for: markets, from: startDate, limit: extraBoundaries + 6)
+        var addedExtra = 0
+        for boundary in boundaries {
+            if boundary <= horizonEnd {
+                all.append(boundary)
+            } else if addedExtra < extraBoundaries {
+                all.append(boundary)
+                addedExtra += 1
+            }
+        }
+        return deduplicateSortedDates(all)
+    }
+
+    private func deduplicateSortedDates(_ dates: [Date]) -> [Date] {
+        var deduped: [Date] = []
+        deduped.reserveCapacity(dates.count)
+        for date in dates.sorted() {
+            if let last = deduped.last, abs(date.timeIntervalSince(last)) < 1.0 {
+                continue
+            }
+            deduped.append(date)
+        }
+        return deduped
     }
 
     func mergedBoundaryDates(for markets: [MarketID], from startDate: Date, limit: Int) -> [Date] {
@@ -1005,9 +1083,9 @@ private enum WidgetTimelinePolicyHelper {
         now: Date
     ) -> TimelineReloadPolicy {
         if mode == .clockOnly {
-            return .atEnd
+            return .after(now.addingTimeInterval(55 * 60))
         }
-        let interval: TimeInterval = anyMarketActive ? 15 * 60 : 60 * 60
+        let interval: TimeInterval = anyMarketActive ? 15 * 60 : 55 * 60
         return .after(now.addingTimeInterval(interval))
     }
 }

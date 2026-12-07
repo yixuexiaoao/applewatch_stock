@@ -591,29 +591,22 @@ struct ComplicationPreviewView: View {
 
             if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
                 let guidance = eval.phaseGuidance
-                let endHHmm = (guidance.nextEventDate ?? eval.primaryCountdownTarget).map {
-                    MarketFormatters.timeString(
-                        $0,
-                        mode: showExchangeLocalTime ? .exchange : appState.config.displayTimezone,
-                        exchangeTimeZone: eval.timeZone
-                    )
-                } ?? eval.marketId.singleCharTag
                 let rem = (guidance.nextEventDate ?? eval.primaryCountdownTarget).map {
-                    MarketFormatters.compactCountdownString(from: eval.evaluatedAt, to: $0)
+                    MarketFormatters.ultraCompactCountdownString(from: eval.evaluatedAt, to: $0)
                 } ?? "--"
 
                 VStack(spacing: 0) {
-                    Text(guidance.phaseBadgeZh)
+                    Text(guidance.compactPhaseBadgeZh)
                         .font(.system(size: watchSize == .mm40 ? 10 : 11, weight: .bold))
                         .foregroundStyle(faceTheme == .accented ? activeAccent : MarketTheme.statusColor(for: eval.status))
                         .lineLimit(1)
                     Text(rem)
-                        .font(.system(size: watchSize == .mm40 ? 8.5 : 9.5, weight: .semibold).monospacedDigit())
+                        .font(.system(size: watchSize == .mm40 ? 9 : 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
-                    Text(endHHmm)
-                        .font(.system(size: 7.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.65))
+                    Text(eval.marketId.singleCharTag)
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(faceTheme == .accented ? activeAccent : MarketTheme.statusColor(for: eval.status))
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 6)
@@ -670,15 +663,19 @@ struct ComplicationPreviewView: View {
                                     .stroke(statusColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                                     .rotationEffect(.degrees(-90))
                                 VStack(spacing: -1) {
-                                    Text(guidance.phaseBadgeZh)
+                                    Text(guidance.compactPhaseBadgeZh)
                                         .font(.system(size: 9.5, weight: .bold))
                                         .foregroundStyle(statusColor)
-                                    Text(rem)
-                                        .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(.white)
-                                    Text(endHHmm)
-                                        .font(.system(size: 7, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(.white.opacity(0.65))
+                                    Text(
+                                        (guidance.nextEventDate ?? eval.primaryCountdownTarget).map {
+                                            MarketFormatters.ultraCompactCountdownString(from: eval.evaluatedAt, to: $0)
+                                        } ?? "--"
+                                    )
+                                    .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    Text(eval.marketId.singleCharTag)
+                                        .font(.system(size: 7.5, weight: .bold))
+                                        .foregroundStyle(statusColor)
                                 }
                             }
                             .frame(width: 48, height: 48)
@@ -689,11 +686,11 @@ struct ComplicationPreviewView: View {
                                         Text(localHHmm)
                                             .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
                                             .foregroundStyle(.white)
-                                        Text(eval.shortCode)
-                                            .font(.system(size: 10, weight: .semibold))
+                                        Text("→\(endHHmm)")
+                                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
                                             .foregroundStyle(statusColor)
                                     } else {
-                                        Text("\(eval.shortCode)·\(guidance.nextEventLabelZh)\(rem)")
+                                        Text("\(eval.shortCode) →\(endHHmm)")
                                             .font(.system(size: 10.5, weight: .bold).monospacedDigit())
                                             .foregroundStyle(statusColor)
                                     }
@@ -968,7 +965,7 @@ struct ComplicationPreviewView: View {
         let accent = faceTheme == .accented ? activeAccent : Color.orange
         let primaryLabel: String = {
             if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
-                return eval.shortCode
+                return eval.marketId.singleCharTag
             }
             return shortInstrumentTag(activeInstrument)
         }()
@@ -978,7 +975,10 @@ struct ComplicationPreviewView: View {
                 if showExchangeLocalTime {
                     return MarketFormatters.timeString(eval.evaluatedAt, mode: .exchange, exchangeTimeZone: eval.timeZone)
                 }
-                return guidance.phaseBadgeZh
+                if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
+                    return MarketFormatters.ultraCompactCountdownString(from: eval.evaluatedAt, to: target)
+                }
+                return guidance.compactPhaseBadgeZh
             }
             let snap = previewSnapshot(for: activeInstrument.id)
             return snap.map { MarketFormatters.changeDisplayString(snapshot: $0, isIndex: activeInstrument.isIndex, format: changeFormat) } ?? "--"
@@ -987,10 +987,10 @@ struct ComplicationPreviewView: View {
             if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
                 let guidance = eval.phaseGuidance
                 if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget, !eval.calendarStale {
-                    let cd = MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false)
-                    return "\(guidance.phaseBadgeZh) \(guidance.nextEventLabelZh)\(cd)"
+                    let cd = MarketFormatters.ultraCompactCountdownString(from: eval.evaluatedAt, to: target)
+                    return "\(guidance.compactPhaseBadgeZh) ━━ \(cd)"
                 }
-                return guidance.phaseBadgeZh
+                return guidance.compactPhaseBadgeZh
             }
             return activeInstrument.displayNameZh
         }()

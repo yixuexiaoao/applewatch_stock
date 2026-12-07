@@ -36,7 +36,7 @@ public enum MarketTheme {
         case .preMarket, .afterHours:
             return .blue
         case .overnight:
-            return .indigo
+            return .cyan
         case .lunchBreak:
             return .teal
         case .closed, .closedWeekend, .closedHoliday, .closedOther:
@@ -98,7 +98,7 @@ public enum MarketTheme {
         case .preMarket, .afterHours:
             return .blue
         case .overnight:
-            return .indigo
+            return .cyan
         case .lunchBreak:
             return .teal
         case .unknown:

@@ -549,6 +549,27 @@ public struct PhaseGuidance: Sendable, Equatable, Hashable {
         self.secondaryEventLabelZh = secondaryEventLabelZh
         self.secondaryEventDate = secondaryEventDate
     }
+
+    /// Guaranteed <= 2 CJK-character phase badge for tight watchOS circular rings and Infograph corner gauge caps.
+    public var compactPhaseBadgeZh: String {
+        switch phaseBadgeZh {
+        case "周末休市", "已闭市", "临时休市":
+            return "休市"
+        case "节假日":
+            return "假日"
+        case "收盘竞价":
+            return "收竞"
+        case "集合竞价":
+            return "竞价"
+        case "待更新":
+            return "待更"
+        default:
+            if phaseBadgeZh.count <= 2 {
+                return phaseBadgeZh
+            }
+            return String(phaseBadgeZh.prefix(2))
+        }
+    }
 }
 
 /// Full point-in-time evaluation of a market's schedule and countdown targets.

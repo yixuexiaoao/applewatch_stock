@@ -98,6 +98,34 @@ public enum MarketFormatters {
         return "<1m"
     }
 
+    /// Strictly <= 3-character countdown string tailored for watchOS Infograph corner gauge caps
+    /// and circular ring centers (e.g. `"24m"`, `"2h"`, `"12h"`, `"2d"`, `"<1m"`), never truncating.
+    public static func ultraCompactCountdownString(
+        from now: Date,
+        to target: Date
+    ) -> String {
+        let rawSeconds = target.timeIntervalSince(now)
+        guard rawSeconds.isFinite, rawSeconds > 0 else {
+            return "0m"
+        }
+
+        if rawSeconds >= 86_400 {
+            let days = Int(rawSeconds / 86_400)
+            return days >= 10 ? "9d+" : "\(days)d"
+        }
+
+        let totalMinutes = Int(rawSeconds) / 60
+        let hours = totalMinutes / 60
+        if hours > 0 {
+            let roundedHours = (totalMinutes % 60 >= 30 && hours < 23) ? (hours + 1) : hours
+            return "\(roundedHours)h"
+        }
+        if totalMinutes > 0 {
+            return "\(totalMinutes)m"
+        }
+        return "<1m"
+    }
+
     /// Formats a price or index level with grouping separators.
     /// Returns `"••••"` when `hidden` is true, and `"--"` when `value` is `nil` or non-finite.
     public static func priceString(

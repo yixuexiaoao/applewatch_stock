@@ -419,5 +419,12 @@ final class MarketUITests: XCTestCase {
         XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(51 * 3600)), "2d3h")
         XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(20)), "<1m")
         XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now), "0m")
+
+        XCTAssertEqual(MarketFormatters.ultraCompactCountdownString(from: now, to: now.addingTimeInterval(24 * 60)), "24m")
+        XCTAssertEqual(MarketFormatters.ultraCompactCountdownString(from: now, to: now.addingTimeInterval(85 * 60)), "1h")
+        XCTAssertEqual(MarketFormatters.ultraCompactCountdownString(from: now, to: now.addingTimeInterval(95 * 60)), "2h")
+        XCTAssertEqual(MarketFormatters.ultraCompactCountdownString(from: now, to: now.addingTimeInterval(12 * 3600)), "12h")
+        XCTAssertEqual(MarketFormatters.ultraCompactCountdownString(from: now, to: now.addingTimeInterval(51 * 3600)), "2d")
+        XCTAssertEqual(MarketFormatters.ultraCompactCountdownString(from: now, to: now.addingTimeInterval(20)), "<1m")
     }
 }

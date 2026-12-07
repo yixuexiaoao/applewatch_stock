@@ -75,7 +75,7 @@ public struct IndexChangeWidgetView: View {
                         .font(.system(size: 9, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
-                    Text(eval.phaseGuidance.phaseBadgeZh)
+                    Text(eval.phaseGuidance.compactPhaseBadgeZh)
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(statusColor)
                         .lineLimit(1)
@@ -102,9 +102,9 @@ public struct IndexChangeWidgetView: View {
                     .widgetAccentable()
                     .minimumScaleFactor(0.65)
             } else {
-                Text(eval.phaseGuidance.phaseBadgeZh)
+                Text(eval.phaseGuidance.compactPhaseBadgeZh)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(MarketTheme.statusColor(for: eval.status))
+                    .foregroundStyle(eval.status.isClosed ? .white.opacity(0.85) : MarketTheme.statusColor(for: eval.status))
             }
         }
         .widgetLabel {
