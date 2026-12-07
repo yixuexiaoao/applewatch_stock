@@ -2,8 +2,9 @@ import MarketCore
 import MarketUI
 import SwiftUI
 
-/// Standalone Watch settings screen covering appearance, timezone, provider mode,
-/// opt-in reminders, WatchConnectivity sync status, calendar coverage, cache cleanup, and sanitized diagnostics.
+/// Standalone Watch settings screen covering appearance, timezone, complication customization,
+/// widget diagnostics, provider mode, opt-in reminders, WatchConnectivity sync status, calendar coverage,
+/// cache cleanup, and sanitized diagnostics.
 public struct WatchSettingsView: View {
     @EnvironmentObject private var appState: WatchAppState
 
@@ -38,6 +39,60 @@ public struct WatchSettingsView: View {
                 Toggle("倒计时显示秒", isOn: showSecondsBinding)
                 Toggle("精简字号布局", isOn: compactLayoutBinding)
                 Toggle("低数据模式降频", isOn: lowDataAwareBinding)
+            }
+
+            Section("表盘复杂功能定制") {
+                Picker("表盘市场", selection: complicationMarketBinding) {
+                    ForEach(MarketID.allCases) { market in
+                        Text(market.shortCode).tag(market)
+                    }
+                }
+
+                Toggle("美股夜盘 (20:00–04:00 ET)", isOn: usIncludeOvernightBinding)
+                Toggle("表盘显示市场当地时间", isOn: complicationShowExchangeTimeBinding)
+
+                Picker("表盘股票条数", selection: complicationStockCountBinding) {
+                    Text("仅显示时钟 (0只)").tag(0)
+                    Text("显示 1 只股票").tag(1)
+                    Text("显示 2 只股票").tag(2)
+                }
+
+                if appState.config.complicationStockCount >= 1 {
+                    Picker("股票 1", selection: complicationStockSlotBinding(0)) {
+                        ForEach(complicationCandidateInstruments) { meta in
+                            Text("\(meta.displayNameZh) (\(meta.symbol))").tag(meta.id)
+                        }
+                    }
+                }
+
+                if appState.config.complicationStockCount >= 2 {
+                    Picker("股票 2", selection: complicationStockSlotBinding(1)) {
+                        ForEach(complicationCandidateInstruments) { meta in
+                            Text("\(meta.displayNameZh) (\(meta.symbol))").tag(meta.id)
+                        }
+                    }
+                }
+
+                Picker("涨跌显示", selection: complicationChangeFormatBinding) {
+                    ForEach(ChangeDisplayFormat.allCases, id: \.self) { fmt in
+                        Text(fmt.localizedTitleZh).tag(fmt)
+                    }
+                }
+            }
+
+            Section("表盘组件状态") {
+                Text(appState.complicationDiagnosticsText)
+                    .font(.caption2)
+                    .foregroundStyle(.primary)
+
+                Text("提示：安装后请先打开本 App，再长按表盘滑到 M → MarketWrist 添加「股市时钟与自选」。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+
+                Button("立即刷新表盘组件") {
+                    appState.reloadWidgetsNow()
+                }
+                .font(.caption)
             }
 
             Section("数据源模式") {
@@ -167,6 +222,7 @@ public struct WatchSettingsView: View {
         .navigationTitle("设置")
         .onAppear {
             serverURLDraft = appState.config.serverBaseURL ?? ""
+            appState.refreshComplicationDiagnostics()
             Task {
                 await appState.refreshReminderAuthState()
             }
@@ -189,6 +245,34 @@ public struct WatchSettingsView: View {
                 }
             }
         }
+    }
+
+    private var complicationCandidateInstruments: [InstrumentMetadata] {
+        let selectedMarket = appState.config.complicationMarket
+        var result: [InstrumentMetadata] = []
+        var seen = Set<InstrumentID>()
+
+        let prioritized = appState.allKnownInstruments.sorted { lhs, rhs in
+            let lMatch = lhs.marketId == selectedMarket
+            let rMatch = rhs.marketId == selectedMarket
+            if lMatch != rMatch {
+                return lMatch
+            }
+            if lhs.isIndex != rhs.isIndex {
+                return !lhs.isIndex
+            }
+            return lhs.marketId.defaultOrder < rhs.marketId.defaultOrder
+        }
+
+        for id in appState.config.complicationStocks {
+            if seen.insert(id).inserted {
+                result.append(appState.metadata(for: id))
+            }
+        }
+        for meta in prioritized where seen.insert(meta.id).inserted {
+            result.append(meta)
+        }
+        return result
     }
 
     @ViewBuilder
@@ -284,6 +368,57 @@ public struct WatchSettingsView: View {
         Binding(
             get: { appState.config.lowDataModeAware },
             set: { appState.setLowDataModeAware($0) }
+        )
+    }
+
+    private var complicationMarketBinding: Binding<MarketID> {
+        Binding(
+            get: { appState.config.complicationMarket },
+            set: { appState.setComplicationMarket($0) }
+        )
+    }
+
+    private var usIncludeOvernightBinding: Binding<Bool> {
+        Binding(
+            get: { appState.config.usIncludeOvernight },
+            set: { appState.setUSIncludeOvernight($0) }
+        )
+    }
+
+    private var complicationShowExchangeTimeBinding: Binding<Bool> {
+        Binding(
+            get: { appState.config.complicationShowExchangeTime },
+            set: { appState.setComplicationShowExchangeTime($0) }
+        )
+    }
+
+    private var complicationStockCountBinding: Binding<Int> {
+        Binding(
+            get: { appState.config.complicationStockCount },
+            set: { appState.setComplicationStockCount($0) }
+        )
+    }
+
+    private func complicationStockSlotBinding(_ slotIndex: Int) -> Binding<InstrumentID> {
+        let candidates = complicationCandidateInstruments.map(\.id)
+        let currentSlots = appState.config.complicationStocks
+        let fallback = candidates.indices.contains(slotIndex)
+            ? candidates[slotIndex]
+            : (candidates.first ?? InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"))
+        let currentSelection = currentSlots.indices.contains(slotIndex) ? currentSlots[slotIndex] : fallback
+
+        return Binding(
+            get: { currentSelection },
+            set: { newValue in
+                appState.setComplicationStock(at: slotIndex, to: newValue)
+            }
+        )
+    }
+
+    private var complicationChangeFormatBinding: Binding<ChangeDisplayFormat> {
+        Binding(
+            get: { appState.config.complicationChangeFormat },
+            set: { appState.setComplicationChangeFormat($0) }
         )
     }
 

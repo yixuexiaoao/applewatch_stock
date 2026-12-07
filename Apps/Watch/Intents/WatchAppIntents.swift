@@ -47,10 +47,14 @@ public struct CheckMarketStatusIntent: AppIntent, Sendable {
         let now = Date()
         let config = WatchIntentHelper.loadConfig()
         let targetMarket = market?.marketId ?? config.pinnedMarket ?? .xnas
-        let repository = CalendarRepository()
+        let repository = CalendarRepository.sharedLightweight
         let engine = SessionEngine(repository: repository, clock: FixedClock(now: now))
 
-        guard let eval = try? engine.evaluate(marketId: targetMarket, at: now) else {
+        guard let eval = try? engine.evaluate(
+            marketId: targetMarket,
+            at: now,
+            includeOvernight: config.usIncludeOvernight
+        ) else {
             let fallback = "\(targetMarket.displayNameZh)：暂无有效交易日历"
             return .result(value: fallback, dialog: IntentDialog(stringLiteral: fallback))
         }
@@ -60,8 +64,14 @@ public struct CheckMarketStatusIntent: AppIntent, Sendable {
             return .result(value: staleMsg, dialog: IntentDialog(stringLiteral: staleMsg))
         }
 
-        var parts: [String] = ["\(eval.shortCode) 当前\(eval.status.localizedTitleZh)"]
-        if let target = eval.primaryCountdownTarget {
+        let guidance = eval.phaseGuidance
+        let localClock = MarketFormatters.exchangeLocalClockString(
+            date: now,
+            marketId: eval.marketId,
+            exchangeTimeZone: eval.timeZone
+        )
+        var parts: [String] = ["\(eval.shortCode) 当前\(guidance.phaseBadgeZh)（\(localClock)）"]
+        if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
             let remaining = MarketFormatters.countdownString(from: now, to: target, includeSeconds: false)
             let timeText = MarketFormatters.timeString(
                 target,
@@ -70,8 +80,7 @@ public struct CheckMarketStatusIntent: AppIntent, Sendable {
                 includeSeconds: false
             )
             let tzLabel = MarketFormatters.timezoneLabel(mode: config.displayTimezone, exchangeTimeZone: eval.timeZone)
-            let action = eval.status.isTradingActive ? "距本阶段结束" : "距下次开盘"
-            parts.append("\(action) \(remaining)（\(tzLabel) \(timeText)）")
+            parts.append("\(guidance.nextEventLabelZh) \(remaining)（\(tzLabel) \(timeText)）")
         }
         if let reason = eval.specialReason, !reason.isEmpty {
             parts.append(reason)
@@ -103,7 +112,7 @@ public struct CheckWatchlistQuoteIntent: AppIntent, Sendable {
         }
 
         let cache = QuoteCacheStore()
-        let repo = CalendarRepository()
+        let repo = CalendarRepository.sharedLightweight
         let engine = SessionEngine(repository: repo, clock: FixedClock(now: now))
         let countCap = max(1, min(5, limit))
         let targetIDs = Array((config.watchlist.isEmpty ? DefaultCatalog.defaultWatchlist.map(\.id) : config.watchlist).prefix(countCap))
@@ -114,7 +123,11 @@ public struct CheckWatchlistQuoteIntent: AppIntent, Sendable {
             let meta = DefaultCatalog.metadata(for: id)
             let name = meta?.displayNameZh ?? id.symbol
             if let snap = snapshots[id], snap.quality != .unavailable {
-                let status = (try? engine.evaluate(marketId: meta?.marketId ?? id.marketId ?? .xnas, at: now).status) ?? .unknown
+                let status = (try? engine.evaluate(
+                    marketId: meta?.marketId ?? id.marketId ?? .xnas,
+                    at: now,
+                    includeOvernight: config.usIncludeOvernight
+                ).status) ?? .unknown
                 let adjusted = QuoteSanitizer.markStaleIfNeeded(snap, marketStatus: status, now: now)
                 let pct = MarketFormatters.changePercentString(adjusted.changePercent)
                 let quality = adjusted.quality.localizedLabelZh(delaySeconds: adjusted.delaySeconds)

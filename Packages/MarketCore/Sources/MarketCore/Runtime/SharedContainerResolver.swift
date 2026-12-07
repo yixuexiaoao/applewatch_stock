@@ -14,7 +14,18 @@ public struct ResolvedContainer: Sendable, Equatable {
 /// Safely probes an App Group shared container and falls back with zero errors
 /// to local `Application Support/MarketWrist` when Personal Team or re-signing lacks entitlements.
 public enum SharedContainerResolver {
-    public static let defaultAppGroupID = "group.com.marketwrist.shared"
+    public static var defaultAppGroupID: String {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: "MWAppGroupID") as? String else {
+            return ""
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != "$(MW_APP_GROUP_ID)",
+              !trimmed.hasPrefix("$(") else {
+            return ""
+        }
+        return trimmed
+    }
 
     public static func resolveContainer(
         appGroupID: String = defaultAppGroupID,

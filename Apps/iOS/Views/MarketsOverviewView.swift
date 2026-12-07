@@ -214,6 +214,14 @@ private struct MarketRelayCard: View {
     let primaryIndex: (meta: InstrumentMetadata, snapshot: QuoteSnapshot?)?
 
     var body: some View {
+        let guidance = evaluation.phaseGuidance
+        let countdownTarget = guidance.nextEventDate ?? evaluation.primaryCountdownTarget
+        let localClock = MarketFormatters.exchangeLocalClockString(
+            date: evaluation.evaluatedAt,
+            marketId: evaluation.marketId,
+            exchangeTimeZone: evaluation.timeZone
+        )
+
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -231,22 +239,17 @@ private struct MarketRelayCard: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                SessionStatusBadge(
+                PhaseGuidanceBadge(
+                    badgeText: guidance.phaseBadgeZh,
                     status: evaluation.status,
-                    compact: false,
                     calendarStale: evaluation.calendarStale
                 )
             }
 
             HStack(spacing: 12) {
                 timeBadge(
-                    title: "当地时间 (\(MarketFormatters.timezoneLabel(mode: .exchange, exchangeTimeZone: evaluation.timeZone)))",
-                    time: MarketFormatters.timeString(
-                        evaluation.evaluatedAt,
-                        mode: .exchange,
-                        exchangeTimeZone: evaluation.timeZone,
-                        includeSeconds: appState.config.showSeconds
-                    )
+                    title: "交易所当地 (\(MarketFormatters.timezoneLabel(mode: .exchange, exchangeTimeZone: evaluation.timeZone)))",
+                    time: localClock
                 )
 
                 Divider()
@@ -266,13 +269,22 @@ private struct MarketRelayCard: View {
             }
 
             HStack(alignment: .firstTextBaseline) {
-                Text(countdownLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(guidance.nextEventLabelZh)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    if let secLabel = guidance.secondaryEventLabelZh,
+                       let secDate = guidance.secondaryEventDate,
+                       !evaluation.calendarStale {
+                        Text("\(secLabel) \(MarketFormatters.timeString(secDate, mode: appState.config.displayTimezone, exchangeTimeZone: evaluation.timeZone))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 Spacer()
 
-                if let target = evaluation.primaryCountdownTarget, !evaluation.calendarStale {
+                if let target = countdownTarget, !evaluation.calendarStale {
                     SafeCountdownText(
                         startDate: evaluation.evaluatedAt,
                         targetDate: target,
@@ -351,22 +363,6 @@ private struct MarketRelayCard: View {
         .padding(.vertical, 6)
     }
 
-    private var countdownLabel: String {
-        if evaluation.calendarStale {
-            return "日历状态"
-        }
-        if evaluation.currentPhaseEnd != nil && evaluation.status.isTradingActive {
-            return "距\(evaluation.status.shortTitleZh)结束"
-        }
-        if evaluation.status == .lunchBreak {
-            return "距下午开盘"
-        }
-        if evaluation.nextRegularOpen != nil {
-            return "距下一次常规开盘"
-        }
-        return "距下一交易节点"
-    }
-
     private func timeBadge(title: String, time: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
@@ -398,19 +394,49 @@ struct MarketDetailView: View {
     var body: some View {
         List {
             if let eval = evaluation {
+                let guidance = eval.phaseGuidance
+                let countdownTarget = guidance.nextEventDate ?? eval.primaryCountdownTarget
+
                 Section("实时时钟与时间带") {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            SessionStatusBadge(status: eval.status, compact: false, calendarStale: eval.calendarStale)
+                        HStack(alignment: .center) {
+                            PhaseGuidanceBadge(
+                                badgeText: guidance.phaseBadgeZh,
+                                status: eval.status,
+                                calendarStale: eval.calendarStale
+                            )
                             Spacer()
-                            if let target = eval.primaryCountdownTarget, !eval.calendarStale {
-                                SafeCountdownText(
-                                    startDate: eval.evaluatedAt,
-                                    targetDate: target,
-                                    pausedFallbackText: MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false),
-                                    showSeconds: appState.config.showSeconds
-                                )
-                                .font(.title3.weight(.bold))
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(guidance.nextEventLabelZh)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                if let target = countdownTarget, !eval.calendarStale {
+                                    SafeCountdownText(
+                                        startDate: eval.evaluatedAt,
+                                        targetDate: target,
+                                        pausedFallbackText: MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false),
+                                        showSeconds: appState.config.showSeconds
+                                    )
+                                    .font(.title3.weight(.bold))
+                                } else {
+                                    Text(eval.calendarStale ? "待更新" : "--")
+                                        .font(.title3.weight(.bold))
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+
+                        if let secLabel = guidance.secondaryEventLabelZh,
+                           let secDate = guidance.secondaryEventDate,
+                           !eval.calendarStale {
+                            HStack {
+                                Text("次级节点：\(secLabel)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(MarketFormatters.dateTimeShortString(secDate, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone))
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
                             }
                         }
 
@@ -421,11 +447,11 @@ struct MarketDetailView: View {
 
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("交易所时间")
+                                Text("交易所当地")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                Text(MarketFormatters.dateTimeShortString(eval.evaluatedAt, mode: .exchange, exchangeTimeZone: eval.timeZone))
-                                    .font(.subheadline.monospacedDigit())
+                                Text(MarketFormatters.exchangeLocalClockString(date: eval.evaluatedAt, marketId: eval.marketId, exchangeTimeZone: eval.timeZone))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
@@ -452,9 +478,16 @@ struct MarketDetailView: View {
                         set: { _ in appState.toggleMarketEnabled(marketId) }
                     ))
                     .disabled(isEnabled && appState.config.selectedMarkets.count <= 1)
+
+                    if marketId == .xnas {
+                        Toggle("美股夜盘时段 (20:00–04:00 ET)", isOn: Binding(
+                            get: { appState.config.usIncludeOvernight },
+                            set: { appState.setUSIncludeOvernight($0) }
+                        ))
+                    }
                 }
 
-                Section("今日会话节点 (\(eval.tradeDate.isEmpty ? "--" : eval.tradeDate))") {
+                Section(marketId == .xnas ? "今日会话节点（美股四段全天时段）" : "今日会话节点 (\(eval.tradeDate.isEmpty ? "--" : eval.tradeDate))") {
                     if eval.daySessions.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(eval.specialReason ?? eval.status.localizedTitleZh)
@@ -466,12 +499,20 @@ struct MarketDetailView: View {
                             }
                         }
                         .padding(.vertical, 4)
+
+                        if marketId == .xnas {
+                            usStandardFourPhasesRows(exchangeTimeZone: eval.timeZone)
+                        }
                     } else {
+                        if marketId == .xnas && !eval.daySessions.contains(where: { $0.type == .overnight }) {
+                            usOvernightReferenceRow(exchangeTimeZone: eval.timeZone, at: eval.evaluatedAt)
+                        }
+
                         ForEach(eval.daySessions) { session in
                             let isCurrent = eval.currentSession?.id == session.id
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(session.type.localizedTitleZh)
+                                    Text(sessionDisplayTitle(for: session.type, marketId: marketId))
                                         .font(.subheadline.weight(isCurrent ? .bold : .medium))
                                     if isCurrent {
                                         Text("进行中")
@@ -586,5 +627,104 @@ struct MarketDetailView: View {
                 await appState.loadIntraday(for: indexMeta.id)
             }
         }
+    }
+
+    private func sessionDisplayTitle(for type: SessionType, marketId: MarketID) -> String {
+        guard marketId == .xnas else {
+            return type.localizedTitleZh
+        }
+        switch type {
+        case .overnight: return "夜盘"
+        case .preMarket: return "早盘（盘前）"
+        case .regular: return "正盘（常规交易）"
+        case .afterHours: return "盘后"
+        default: return type.localizedTitleZh
+        }
+    }
+
+    @ViewBuilder
+    private func usOvernightReferenceRow(exchangeTimeZone: TimeZone, at date: Date) -> some View {
+        let isDST = exchangeTimeZone.isDaylightSavingTime(for: date)
+        let beijingRange = isDST ? "08:00–16:00" : "09:00–17:00"
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("夜盘（未开启）")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("20:00–04:00 ET")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Text("北京时间 \(beijingRange) · 可在上方或设置开启美股夜盘时段")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func usStandardFourPhasesRows(exchangeTimeZone: TimeZone) -> some View {
+        let now = Date()
+        let isDST = exchangeTimeZone.isDaylightSavingTime(for: now)
+        let rows: [(name: String, et: String, bj: String)] = isDST
+            ? [
+                ("夜盘", "20:00–04:00", "08:00–16:00"),
+                ("早盘（盘前）", "04:00–09:30", "16:00–21:30"),
+                ("正盘（常规交易）", "09:30–16:00", "21:30–04:00"),
+                ("盘后", "16:00–20:00", "04:00–08:00")
+            ]
+            : [
+                ("夜盘", "20:00–04:00", "09:00–17:00"),
+                ("早盘（盘前）", "04:00–09:30", "17:00–22:30"),
+                ("正盘（常规交易）", "09:30–16:00", "22:30–05:00"),
+                ("盘后", "16:00–20:00", "05:00–09:00")
+            ]
+
+        ForEach(rows, id: \.name) { row in
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(row.name)
+                        .font(.subheadline.weight(.medium))
+                    if row.name == "夜盘" && !appState.config.usIncludeOvernight {
+                        Text("未开启")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text("\(row.et) ET")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Text("北京时间参考 \(row.bj)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+private struct PhaseGuidanceBadge: View {
+    let badgeText: String
+    let status: MarketStatus
+    let calendarStale: Bool
+
+    var body: some View {
+        let color = calendarStale ? Color.orange : MarketTheme.statusColor(for: status)
+        let icon = calendarStale ? "exclamationmark.triangle.fill" : MarketTheme.statusSystemImage(for: status)
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.caption)
+            Text(badgeText)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.16), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("市场状态：\(badgeText)")
     }
 }

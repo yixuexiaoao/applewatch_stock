@@ -5,9 +5,34 @@ import WidgetKit
 @available(watchOS 10.0, *)
 struct MarketWristWidgetsBundle: WidgetBundle {
     var body: some Widget {
+        MarketClockQuickWidget()
         MarketCountdownWidget()
         IndexChangeWidget()
         WatchlistSummaryWidget()
+    }
+}
+
+@available(watchOS 10.0, *)
+public struct MarketClockQuickWidget: Widget {
+    public let kind: String = "MarketClockQuick"
+
+    public init() {}
+
+    public var body: some WidgetConfiguration {
+        StaticConfiguration(
+            kind: kind,
+            provider: MarketClockQuickProvider()
+        ) { entry in
+            MarketCountdownWidgetView(entry: entry)
+        }
+        .configurationDisplayName("股市时钟与自选")
+        .description("直接显示所选股市当地时间、早盘/开盘/夜盘倒计时与自选涨跌。")
+        .supportedFamilies([
+            .accessoryCircular,
+            .accessoryRectangular,
+            .accessoryInline,
+            .accessoryCorner
+        ])
     }
 }
 

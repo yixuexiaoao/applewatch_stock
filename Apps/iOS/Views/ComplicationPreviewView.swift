@@ -3,24 +3,18 @@ import MarketUI
 import SwiftUI
 
 private enum PreviewWidgetKind: String, CaseIterable, Identifiable {
+    case marketClockQuick
     case marketCountdown
     case indexChange
     case watchlistSummary
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .marketCountdown: return "MarketCountdown（市场倒计时）"
-        case .indexChange: return "IndexChange（指数涨跌）"
-        case .watchlistSummary: return "WatchlistSummary（自选摘要）"
-        }
-    }
-
     var shortTitle: String {
         switch self {
+        case .marketClockQuick: return "股市时钟"
         case .marketCountdown: return "市场倒计时"
-        case .indexChange: return "指数涨跌"
+        case .indexChange: return "个股涨跌"
         case .watchlistSummary: return "自选摘要"
         }
     }
@@ -41,29 +35,29 @@ private enum PreviewWatchSize: String, CaseIterable, Identifiable {
 
     var circularDiameter: CGFloat {
         switch self {
-        case .mm40: return 54
-        case .mm49: return 64
+        case .mm40: return 58
+        case .mm49: return 68
         }
     }
 
     var rectangularSize: CGSize {
         switch self {
-        case .mm40: return CGSize(width: 158, height: 66)
-        case .mm49: return CGSize(width: 186, height: 76)
+        case .mm40: return CGSize(width: 170, height: 70)
+        case .mm49: return CGSize(width: 198, height: 80)
         }
     }
 
     var inlineWidth: CGFloat {
         switch self {
-        case .mm40: return 170
-        case .mm49: return 208
+        case .mm40: return 190
+        case .mm49: return 230
         }
     }
 
     var cornerDiameter: CGFloat {
         switch self {
-        case .mm40: return 74
-        case .mm49: return 86
+        case .mm40: return 82
+        case .mm49: return 94
         }
     }
 }
@@ -82,20 +76,51 @@ private enum PreviewFaceTheme: String, CaseIterable, Identifiable {
     }
 }
 
+private enum USPhasePreviewOption: String, CaseIterable, Identifiable {
+    case live
+    case overnight
+    case preMarket
+    case regular
+    case afterHours
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .live: return "实时"
+        case .overnight: return "夜盘"
+        case .preMarket: return "早盘"
+        case .regular: return "盘中"
+        case .afterHours: return "盘后"
+        }
+    }
+}
+
 struct ComplicationPreviewView: View {
     @EnvironmentObject private var appState: CompanionAppState
 
-    @State private var widgetKind: PreviewWidgetKind = .marketCountdown
+    @State private var widgetKind: PreviewWidgetKind = .marketClockQuick
     @State private var selectedMarket: MarketID = .xnas
-    @State private var selectedInstrumentID: InstrumentID = DefaultCatalog.defaultIndices.first?.id
-        ?? InstrumentID(venueMIC: "XNAS", type: .index, symbol: "SPX")
+    @State private var includeOvernight: Bool = true
+    @State private var usPhasePreview: USPhasePreviewOption = .live
+    @State private var showExchangeLocalTime: Bool = true
+    @State private var stockCount: Int = 2
+    @State private var firstStockID: InstrumentID = InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL")
+    @State private var secondStockID: InstrumentID = InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "NVDA")
+    @State private var changeFormat: ChangeDisplayFormat = .percent
+
     @State private var watchSize: PreviewWatchSize = .mm49
     @State private var faceTheme: PreviewFaceTheme = .dark
     @State private var accentOptionIndex: Int = 0
     @State private var previewColorConvention: ColorConvention = .chinaRedUp
     @State private var simulateAOD: Bool = false
     @State private var previewShowSeconds: Bool = true
+    @State private var useDemoQuotesWhenEmpty: Bool = true
+    @State private var demoSnapshots: [InstrumentID: QuoteSnapshot] = [:]
+
     @State private var syncedInitialPreferences = false
+    @State private var isSyncingToWatch = false
+    @State private var syncFeedbackMessage: String?
 
     private let accentChoices: [(name: String, color: Color)] = [
         ("琥珀金", .orange),
@@ -108,31 +133,77 @@ struct ComplicationPreviewView: View {
         accentChoices[accentOptionIndex % accentChoices.count].color
     }
 
-    private var activeEvaluation: MarketEvaluation? {
-        appState.evaluations[selectedMarket]
-    }
-
     private var selectableInstruments: [InstrumentMetadata] {
-        let tracked = (appState.config.indexList + appState.config.watchlist)
+        let tracked = appState.config.watchlist + appState.config.indexList
         var seen = Set<InstrumentID>()
         var result: [InstrumentMetadata] = []
         for id in tracked where seen.insert(id).inserted {
             result.append(appState.metadata(for: id))
         }
-        return result.isEmpty ? DefaultCatalog.allInstruments : result
+        for fallback in DefaultCatalog.allInstruments where seen.insert(fallback.id).inserted {
+            result.append(fallback)
+        }
+        return result
+    }
+
+    private var configuredStockIDs: [InstrumentID] {
+        switch max(0, min(2, stockCount)) {
+        case 0:
+            return []
+        case 1:
+            return [firstStockID]
+        default:
+            if firstStockID == secondStockID {
+                return [firstStockID]
+            }
+            return [firstStockID, secondStockID]
+        }
+    }
+
+    private var configuredStocks: [InstrumentMetadata] {
+        configuredStockIDs.map { appState.metadata(for: $0) }
     }
 
     private var activeInstrument: InstrumentMetadata {
-        appState.metadata(for: selectedInstrumentID)
+        appState.metadata(for: firstStockID)
     }
 
-    private var activeSnapshot: QuoteSnapshot? {
-        appState.snapshots[selectedInstrumentID]
+    private var activeEvaluation: MarketEvaluation? {
+        let now = Date()
+        if selectedMarket == .xnas {
+            let previewDate = simulatedUSDate(for: usPhasePreview, fallbackNow: now)
+            return appState.evaluateMarket(.xnas, at: previewDate, includeOvernight: includeOvernight)
+                ?? appState.evaluations[.xnas]
+        }
+        return appState.evaluateMarket(selectedMarket, at: now, includeOvernight: includeOvernight)
+            ?? appState.evaluations[selectedMarket]
     }
 
-    private var primaryMarketIndex: (meta: InstrumentMetadata, snapshot: QuoteSnapshot?)? {
-        guard let idx = DefaultCatalog.indices(for: selectedMarket).first else { return nil }
-        return (idx, appState.snapshots[idx.id])
+    private var isSimulatedPhaseActive: Bool {
+        selectedMarket == .xnas && usPhasePreview != .live
+    }
+
+    private var availableUSPhaseOptions: [USPhasePreviewOption] {
+        includeOvernight
+            ? USPhasePreviewOption.allCases
+            : [.live, .preMarket, .regular, .afterHours]
+    }
+
+    private var hasUnsavedComplicationChanges: Bool {
+        let cfg = appState.config
+        let targetStocks = configuredStockIDs
+        return cfg.complicationMarket != selectedMarket
+            || cfg.usIncludeOvernight != includeOvernight
+            || cfg.complicationShowExchangeTime != showExchangeLocalTime
+            || cfg.complicationStockCount != stockCount
+            || Array(cfg.complicationStocks.prefix(targetStocks.count)) != targetStocks
+            || cfg.complicationChangeFormat != changeFormat
+            || cfg.colorConvention != previewColorConvention
+    }
+
+    private var hasAnySampleQuoteFallback: Bool {
+        guard useDemoQuotesWhenEmpty || appState.config.providerMode == .demoPreview else { return false }
+        return configuredStockIDs.contains { appState.snapshots[$0] == nil && demoSnapshots[$0] != nil }
     }
 
     var body: some View {
@@ -140,47 +211,250 @@ struct ComplicationPreviewView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     manualAddNoticeBanner
-                    controlsPanel
+                    complicationConfigPanel
                     complicationPreviewCanvas
+                    labAppearancePanel
                 }
                 .padding()
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("表盘预览实验室")
+            .navigationTitle("表盘配置与预览")
             .onAppear {
                 if !syncedInitialPreferences {
-                    previewColorConvention = appState.config.colorConvention
-                    previewShowSeconds = appState.config.showSeconds
-                    if let pinned = appState.config.pinnedMarket {
-                        selectedMarket = pinned
-                    }
-                    if let first = selectableInstruments.first {
-                        selectedInstrumentID = first.id
-                    }
+                    loadFromConfig()
                     syncedInitialPreferences = true
+                }
+            }
+            .task(id: "\(firstStockID.rawValue)|\(secondStockID.rawValue)|\(useDemoQuotesWhenEmpty)") {
+                await refreshDemoPreviewQuotesIfNeeded()
+            }
+            .onChange(of: includeOvernight) { _, newValue in
+                if !newValue && usPhasePreview == .overnight {
+                    usPhasePreview = .live
+                }
+            }
+            .onChange(of: selectedMarket) { _, newMarket in
+                if newMarket != .xnas {
+                    usPhasePreview = .live
+                }
+            }
+            .onChange(of: appState.config) { _, _ in
+                if !isSyncingToWatch {
+                    loadFromConfig()
                 }
             }
         }
     }
+
+    // MARK: - Banners & Panels
 
     private var manualAddNoticeBanner: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "applewatch.watchface")
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
-            Text("此页面用于预览展示效果，Apple Watch 表盘复杂功能需由用户在手表表盘编辑中手动添加。")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("保存配置后将同步到 Apple Watch 静态组件「股市时钟与自选」。")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("首次安装需先在手表点击打开 MarketWrist App，再长按表盘滑到 M → MarketWrist 手动添加槽位。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private var controlsPanel: some View {
+    private var complicationConfigPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("实验室参数")
+            HStack {
+                Text("手表表盘配置")
+                    .font(.headline)
+                Spacer()
+                if hasUnsavedComplicationChanges {
+                    Text("未同步")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.14), in: Capsule())
+                }
+            }
+
+            HStack {
+                Text("目标市场")
+                    .font(.subheadline)
+                Spacer()
+                Picker("目标市场", selection: $selectedMarket) {
+                    ForEach(MarketID.allCases) { market in
+                        Text(market.shortCode).tag(market)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 250)
+            }
+
+            Toggle("美股夜盘时段 (20:00–04:00 ET)", isOn: $includeOvernight)
+                .font(.subheadline)
+
+            if selectedMarket == .xnas {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("美股时段状态预览")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(includeOvernight ? "含夜盘四段" : "三段不含夜盘")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Picker("美股时段状态预览", selection: $usPhasePreview) {
+                        ForEach(availableUSPhaseOptions) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+
+            Toggle("表盘显示市场当地时间", isOn: $showExchangeLocalTime)
+                .font(.subheadline)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("表盘显示股票数量")
+                    .font(.subheadline)
+                Picker("表盘显示股票数量", selection: $stockCount) {
+                    Text("0 只（纯时钟）").tag(0)
+                    Text("1 只股票").tag(1)
+                    Text("2 只股票").tag(2)
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if stockCount >= 1 {
+                HStack {
+                    Text("股票 1")
+                        .font(.subheadline)
+                    Spacer()
+                    Picker("股票 1", selection: $firstStockID) {
+                        ForEach(selectableInstruments) { meta in
+                            Text("\(meta.displayNameZh) (\(meta.id.symbol))").tag(meta.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+
+            if stockCount >= 2 {
+                HStack {
+                    Text("股票 2")
+                        .font(.subheadline)
+                    Spacer()
+                    Picker("股票 2", selection: $secondStockID) {
+                        ForEach(selectableInstruments) { meta in
+                            Text("\(meta.displayNameZh) (\(meta.id.symbol))").tag(meta.id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("涨跌显示格式")
+                    .font(.subheadline)
+                Picker("涨跌显示格式", selection: $changeFormat) {
+                    ForEach(ChangeDisplayFormat.allCases, id: \.self) { fmt in
+                        Text(fmt.localizedTitleZh).tag(fmt)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Button {
+                Task { await saveAndSyncConfiguration() }
+            } label: {
+                HStack(spacing: 8) {
+                    if isSyncingToWatch {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "applewatch.radiowaves.left.and.right")
+                    }
+                    Text("保存到手表表盘配置并同步")
+                        .fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isSyncingToWatch)
+
+            if let syncFeedbackMessage {
+                Label(syncFeedbackMessage, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding()
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var complicationPreviewCanvas: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("四种表盘形态实时模拟")
+                    .font(.headline)
+                Spacer()
+                Text("\(watchSize.label) · \(simulateAOD ? "AOD 低亮" : (isSimulatedPhaseActive ? "真实日历状态模拟" : "常亮交互"))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if hasAnySampleQuoteFallback {
+                Text("注：当前为未拉取实盘缓存标的叠加了 DEMO_PREVIEW 样例报价用于格式预览；表盘真实运行按设置的数据源获取。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 18) {
+                HStack(spacing: 16) {
+                    previewSlot(title: "圆形 Circular") {
+                        circularPreview
+                    }
+                    previewSlot(title: "角落 Corner") {
+                        cornerPreview
+                    }
+                }
+
+                previewSlot(title: "矩形 Rectangular") {
+                    rectangularPreview
+                }
+
+                previewSlot(title: "行内 Inline") {
+                    inlinePreview
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+            }
+            .opacity(simulateAOD ? 0.62 : 1.0)
+            .animation(.easeInOut(duration: 0.2), value: simulateAOD)
+            .animation(.easeInOut(duration: 0.2), value: watchSize)
+        }
+        .padding()
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var labAppearancePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("预览外观与实验室参数")
                 .font(.headline)
 
             Picker("组件类型", selection: $widgetKind) {
@@ -189,22 +463,6 @@ struct ComplicationPreviewView: View {
                 }
             }
             .pickerStyle(.segmented)
-
-            if widgetKind == .marketCountdown {
-                Picker("预览市场", selection: $selectedMarket) {
-                    ForEach(MarketID.allCases) { market in
-                        Text(market.displayNameZh).tag(market)
-                    }
-                }
-                .pickerStyle(.menu)
-            } else {
-                Picker("预览标的", selection: $selectedInstrumentID) {
-                    ForEach(selectableInstruments) { meta in
-                        Text("\(meta.displayNameZh) (\(meta.id.venueMIC):\(meta.id.symbol))").tag(meta.id)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -268,64 +526,14 @@ struct ComplicationPreviewView: View {
                 .frame(maxWidth: 190)
             }
 
-            if previewColorConvention != appState.config.colorConvention {
-                Button("将此红绿配色保存为全局设置") {
-                    appState.setColorConvention(previewColorConvention)
-                }
-                .font(.caption)
-                .buttonStyle(.bordered)
-            }
+            Toggle("无缓存行情时用样例预览涨跌格式", isOn: $useDemoQuotesWhenEmpty)
+                .font(.subheadline)
 
             Toggle("AOD 低亮度常亮模拟（隐藏秒数、降饱和）", isOn: $simulateAOD)
                 .font(.subheadline)
 
-            Toggle("倒计时显示秒数（非 AOD 时生效）", isOn: $previewShowSeconds)
+            Toggle("倒计时显示秒数（实时非 AOD 生效）", isOn: $previewShowSeconds)
                 .font(.subheadline)
-        }
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var complicationPreviewCanvas: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("四种表盘形态实时模拟")
-                    .font(.headline)
-                Spacer()
-                Text("\(watchSize.label) · \(simulateAOD ? "AOD 低亮" : "常亮交互")")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            // Watch dark bezel preview stage
-            VStack(spacing: 18) {
-                HStack(spacing: 16) {
-                    previewSlot(title: "圆形 Circular") {
-                        circularPreview
-                    }
-                    previewSlot(title: "角落 Corner") {
-                        cornerPreview
-                    }
-                }
-
-                previewSlot(title: "矩形 Rectangular") {
-                    rectangularPreview
-                }
-
-                previewSlot(title: "行内 Inline") {
-                    inlinePreview
-                }
-            }
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
-            }
-            .opacity(simulateAOD ? 0.62 : 1.0)
-            .animation(.easeInOut(duration: 0.2), value: simulateAOD)
-            .animation(.easeInOut(duration: 0.2), value: watchSize)
         }
         .padding()
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -365,43 +573,61 @@ struct ComplicationPreviewView: View {
                 .rotationEffect(.degrees(-90))
                 .padding(3)
 
-            if widgetKind == .marketCountdown, let eval = activeEvaluation {
-                VStack(spacing: 1) {
+            if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
+                let guidance = eval.phaseGuidance
+                let singleStock = (configuredStocks.count == 1) ? configuredStocks.first : nil
+                let singleSnap = singleStock.flatMap { previewSnapshot(for: $0.id) }
+
+                VStack(spacing: 0.5) {
                     Text(eval.shortCode)
-                        .font(.system(size: watchSize == .mm40 ? 10 : 11, weight: .bold))
+                        .font(.system(size: watchSize == .mm40 ? 9.5 : 10.5, weight: .bold))
                         .foregroundStyle(faceTheme == .accented ? activeAccent : .white)
-                    if let target = eval.primaryCountdownTarget, !eval.calendarStale {
-                        SafeCountdownText(
-                            startDate: eval.evaluatedAt,
-                            targetDate: target,
-                            pausedFallbackText: MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false),
-                            showSeconds: previewShowSeconds,
-                            isLuminanceReduced: simulateAOD
-                        )
-                        .font(.system(size: watchSize == .mm40 ? 9 : 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+
+                    if let singleStock, let singleSnap, singleSnap.quality != .unavailable {
+                        let trend = singleSnap.changePercent ?? singleSnap.change
+                        Text(shortInstrumentTag(singleStock))
+                            .font(.system(size: 8.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(1)
+                        Text(MarketFormatters.changeDisplayString(snapshot: singleSnap, isIndex: singleStock.isIndex, format: changeFormat))
+                            .font(.system(size: watchSize == .mm40 ? 8.5 : 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(tintedColor(MarketTheme.trendColor(for: trend, convention: previewColorConvention)))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
                     } else {
-                        Text(eval.status.shortTitleZh)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.orange)
+                        Text(guidance.phaseBadgeZh)
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(faceTheme == .accented ? activeAccent : MarketTheme.statusColor(for: eval.status))
+                            .lineLimit(1)
+                        if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget, !eval.calendarStale {
+                            countdownView(eval: eval, target: target)
+                                .font(.system(size: watchSize == .mm40 ? 8.5 : 9.5, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.92))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.65)
+                        } else {
+                            Text("--")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.orange)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
             } else {
-                let delta = activeSnapshot?.changePercent ?? activeSnapshot?.change
+                let snap = previewSnapshot(for: activeInstrument.id)
+                let delta = snap?.changePercent ?? snap?.change
                 let color = tintedColor(MarketTheme.trendColor(for: delta, convention: previewColorConvention))
                 VStack(spacing: 1) {
                     Text(shortInstrumentTag(activeInstrument))
                         .font(.system(size: watchSize == .mm40 ? 9 : 10, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(MarketFormatters.changePercentString(activeSnapshot?.changePercent))
+                    Text(snap.map { MarketFormatters.changeDisplayString(snapshot: $0, isIndex: activeInstrument.isIndex, format: changeFormat) } ?? "--")
                         .font(.system(size: watchSize == .mm40 ? 9 : 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(color)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.65)
                 }
                 .padding(.horizontal, 6)
             }
@@ -414,47 +640,76 @@ struct ComplicationPreviewView: View {
         let size = watchSize.rectangularSize
         VStack(alignment: .leading, spacing: 3) {
             switch widgetKind {
-            case .marketCountdown:
+            case .marketClockQuick, .marketCountdown:
                 if let eval = activeEvaluation {
-                    HStack {
-                        Text("\(eval.shortCode) · \(eval.status.shortTitleZh)")
-                            .font(.system(size: watchSize == .mm40 ? 11 : 12, weight: .bold))
+                    let guidance = eval.phaseGuidance
+                    let localClock = MarketFormatters.exchangeLocalClockString(
+                        date: eval.evaluatedAt,
+                        marketId: eval.marketId,
+                        exchangeTimeZone: eval.timeZone
+                    )
+
+                    // Row 1: 美股·早盘 美东 08:05 距开盘 1h 25m
+                    HStack(spacing: 4) {
+                        Text("\(eval.shortCode)·\(guidance.phaseBadgeZh)")
+                            .font(.system(size: watchSize == .mm40 ? 10.5 : 11.5, weight: .bold))
                             .foregroundStyle(faceTheme == .accented ? activeAccent : MarketTheme.statusColor(for: eval.status))
                             .lineLimit(1)
-                        Spacer(minLength: 4)
-                        if let target = eval.primaryCountdownTarget, !eval.calendarStale {
-                            SafeCountdownText(
-                                startDate: eval.evaluatedAt,
-                                targetDate: target,
-                                pausedFallbackText: MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false),
-                                showSeconds: previewShowSeconds,
-                                isLuminanceReduced: simulateAOD
-                            )
-                            .font(.system(size: watchSize == .mm40 ? 11 : 12, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(.white)
+                            .layoutPriority(1)
+
+                        if showExchangeLocalTime {
+                            Text(localClock.replacingOccurrences(of: " ", with: ""))
+                                .font(.system(size: watchSize == .mm40 ? 9.5 : 10.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.84))
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 2)
+
+                        if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget, !eval.calendarStale {
+                            HStack(spacing: 2) {
+                                Text(guidance.nextEventLabelZh)
+                                    .font(.system(size: watchSize == .mm40 ? 9.5 : 10))
+                                    .foregroundStyle(.white.opacity(0.75))
+                                countdownView(eval: eval, target: target)
+                                    .font(.system(size: watchSize == .mm40 ? 10 : 11, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                            }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                         }
                     }
 
-                    if let session = eval.currentSession {
-                        let openStr = MarketFormatters.timeString(session.start, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
-                        let closeStr = MarketFormatters.timeString(session.end, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
-                        Text("时段 \(openStr)–\(closeStr) (\(MarketFormatters.timezoneLabel(mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)))")
+                    // Body rows according to stockCount (0 / 1 / 2)
+                    if configuredStocks.count >= 2 {
+                        ForEach(Array(configuredStocks.prefix(2))) { stock in
+                            rectangularQuoteLine(
+                                meta: stock,
+                                snap: previewSnapshot(for: stock.id)
+                            )
+                        }
+                    } else if let singleStock = configuredStocks.first {
+                        Text(secondaryPhaseSummary(eval: eval, guidance: guidance))
                             .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.78))
+                            .foregroundStyle(.white.opacity(0.76))
                             .lineLimit(1)
-                    } else if let nextOpen = eval.nextRegularOpen {
-                        Text("下次开盘 \(MarketFormatters.dateTimeShortString(nextOpen, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone))")
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(.white.opacity(0.78))
-                            .lineLimit(1)
-                    }
 
-                    if let idx = primaryMarketIndex {
-                        rectangularQuoteLine(meta: idx.meta, snap: idx.snapshot, exchangeTZ: eval.timeZone)
+                        rectangularQuoteLine(
+                            meta: singleStock,
+                            snap: previewSnapshot(for: singleStock.id)
+                        )
+                    } else {
+                        Text(secondaryPhaseSummary(eval: eval, guidance: guidance))
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.82))
+                            .lineLimit(1)
+
+                        pureClockFooterView(eval: eval)
                     }
                 }
 
             case .indexChange:
+                let snap = previewSnapshot(for: activeInstrument.id)
                 let tz = activeEvaluation?.timeZone ?? TimeZone(identifier: activeInstrument.marketId.defaultTimezoneIdentifier) ?? .gmt
                 HStack {
                     Text(activeInstrument.displayNameZh)
@@ -462,52 +717,56 @@ struct ComplicationPreviewView: View {
                         .foregroundStyle(faceTheme == .accented ? activeAccent : .white)
                         .lineLimit(1)
                     Spacer()
-                    Text(activeInstrument.id.venueMIC)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.6))
+                    if showExchangeLocalTime {
+                        Text(MarketFormatters.exchangeLocalClockString(date: Date(), marketId: activeInstrument.marketId, exchangeTimeZone: tz))
+                            .font(.system(size: 9.5).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.7))
+                    } else {
+                        Text(activeInstrument.id.venueMIC)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
                 }
                 HStack(alignment: .firstTextBaseline) {
-                    Text(MarketFormatters.priceString(activeSnapshot?.price, isIndex: activeInstrument.isIndex, hidden: !appState.config.showPrice))
-                        .font(.system(size: 15, weight: .bold).monospacedDigit())
+                    Text(MarketFormatters.priceString(snap?.price, isIndex: activeInstrument.isIndex, hidden: !appState.config.showPrice))
+                        .font(.system(size: 14, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white)
                     Spacer()
-                    let delta = activeSnapshot?.changePercent ?? activeSnapshot?.change
-                    Text("\(MarketTheme.trendSymbol(for: delta)) \(MarketFormatters.changePercentString(activeSnapshot?.changePercent))")
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    let delta = (changeFormat == .amount) ? (snap?.change ?? snap?.changePercent) : (snap?.changePercent ?? snap?.change)
+                    let formattedChange = snap.map { MarketFormatters.changeDisplayString(snapshot: $0, isIndex: activeInstrument.isIndex, format: changeFormat) } ?? "--"
+                    Text("\(MarketTheme.trendSymbol(for: delta)) \(formattedChange)")
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(tintedColor(MarketTheme.trendColor(for: delta, convention: previewColorConvention)))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
-                Text(quoteFooterLine(snap: activeSnapshot, exchangeTZ: tz))
+                Text(quoteFooterLine(snap: snap, exchangeTZ: tz))
                     .font(.system(size: 9.5))
                     .foregroundStyle(.white.opacity(0.68))
                     .lineLimit(1)
 
             case .watchlistSummary:
-                let rows = Array(selectableInstruments.prefix(3))
-                ForEach(rows) { meta in
-                    let snap = appState.snapshots[meta.id]
-                    let delta = snap?.changePercent ?? snap?.change
+                let rows = configuredStocks.isEmpty ? Array(selectableInstruments.prefix(2)) : configuredStocks
+                if let eval = activeEvaluation {
                     HStack(spacing: 4) {
-                        Text(meta.displayNameZh)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Spacer(minLength: 2)
-                        if appState.config.showPrice {
-                            Text(MarketFormatters.priceString(snap?.price, isIndex: meta.isIndex, hidden: false))
-                                .font(.system(size: 10.5).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.85))
-                                .lineLimit(1)
+                        Text("\(eval.shortCode)·\(eval.phaseGuidance.phaseBadgeZh)")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(faceTheme == .accented ? activeAccent : MarketTheme.statusColor(for: eval.status))
+                        Spacer()
+                        if showExchangeLocalTime {
+                            Text(MarketFormatters.exchangeLocalClockString(date: eval.evaluatedAt, marketId: eval.marketId, exchangeTimeZone: eval.timeZone))
+                                .font(.system(size: 9.5).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.75))
                         }
-                        Text("\(MarketTheme.trendSymbol(for: delta)) \(MarketFormatters.changePercentString(snap?.changePercent))")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(tintedColor(MarketTheme.trendColor(for: delta, convention: previewColorConvention)))
-                            .lineLimit(1)
                     }
+                }
+                ForEach(rows) { meta in
+                    rectangularQuoteLine(meta: meta, snap: previewSnapshot(for: meta.id))
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
         .frame(width: size.width, height: size.height, alignment: .leading)
         .background(Color.white.opacity(simulateAOD ? 0.06 : 0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
@@ -516,35 +775,41 @@ struct ComplicationPreviewView: View {
     private var inlinePreview: some View {
         let text: String = {
             switch widgetKind {
-            case .marketCountdown:
-                guard let eval = activeEvaluation else { return "市场时钟" }
-                if let target = eval.primaryCountdownTarget, !eval.calendarStale {
+            case .marketClockQuick, .marketCountdown:
+                guard let eval = activeEvaluation else { return "股市时钟" }
+                let guidance = eval.phaseGuidance
+                let localPart = showExchangeLocalTime
+                    ? " \(MarketFormatters.exchangeLocalClockString(date: eval.evaluatedAt, marketId: eval.marketId, exchangeTimeZone: eval.timeZone).replacingOccurrences(of: " ", with: ""))"
+                    : ""
+                if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget, !eval.calendarStale {
                     let cd = MarketFormatters.countdownString(
                         from: eval.evaluatedAt,
                         to: target,
-                        includeSeconds: previewShowSeconds && !simulateAOD
+                        includeSeconds: !isSimulatedPhaseActive && previewShowSeconds && !simulateAOD
                     )
-                    return "\(eval.shortCode) \(eval.status.shortTitleZh) \(cd)"
+                    return "\(eval.shortCode)·\(guidance.phaseBadgeZh)\(localPart) \(guidance.nextEventLabelZh)\(cd)"
                 }
-                return "\(eval.shortCode) \(eval.status.shortTitleZh)"
+                return "\(eval.shortCode)·\(guidance.phaseBadgeZh)\(localPart)"
             case .indexChange, .watchlistSummary:
-                let delta = activeSnapshot?.changePercent ?? activeSnapshot?.change
+                let snap = previewSnapshot(for: activeInstrument.id)
+                let delta = (changeFormat == .amount) ? (snap?.change ?? snap?.changePercent) : (snap?.changePercent ?? snap?.change)
                 let sym = MarketTheme.trendSymbol(for: delta)
-                let pct = MarketFormatters.changePercentString(activeSnapshot?.changePercent)
-                return "\(activeInstrument.displayNameZh) \(sym) \(pct)"
+                let changeText = snap.map { MarketFormatters.changeDisplayString(snapshot: $0, isIndex: activeInstrument.isIndex, format: changeFormat) } ?? "--"
+                return "\(activeInstrument.displayNameZh) \(sym) \(changeText)"
             }
         }()
 
         HStack(spacing: 5) {
-            Image(systemName: widgetKind == .marketCountdown
+            Image(systemName: (widgetKind == .marketClockQuick || widgetKind == .marketCountdown)
                   ? MarketTheme.statusSystemImage(for: activeEvaluation?.status ?? .unknown)
                   : "chart.line.uptrend.xyaxis")
                 .font(.caption2)
                 .foregroundStyle(faceTheme == .accented ? activeAccent : .white.opacity(0.85))
             Text(text)
-                .font(.system(size: watchSize == .mm40 ? 11.5 : 12.5, weight: .semibold).monospacedDigit())
+                .font(.system(size: watchSize == .mm40 ? 11 : 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(faceTheme == .accented ? activeAccent : .white)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -557,19 +822,32 @@ struct ComplicationPreviewView: View {
         let diameter = watchSize.cornerDiameter
         let accent = faceTheme == .accented ? activeAccent : Color.orange
         let primaryLabel: String = {
-            if widgetKind == .marketCountdown, let eval = activeEvaluation {
+            if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
                 return eval.shortCode
             }
             return shortInstrumentTag(activeInstrument)
         }()
         let secondaryLabel: String = {
-            if widgetKind == .marketCountdown, let eval = activeEvaluation {
-                if let target = eval.primaryCountdownTarget, !eval.calendarStale {
-                    return MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false)
+            if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
+                let guidance = eval.phaseGuidance
+                if showExchangeLocalTime {
+                    return MarketFormatters.timeString(eval.evaluatedAt, mode: .exchange, exchangeTimeZone: eval.timeZone)
                 }
-                return eval.status.shortTitleZh
+                return guidance.phaseBadgeZh
             }
-            return MarketFormatters.changePercentString(activeSnapshot?.changePercent)
+            let snap = previewSnapshot(for: activeInstrument.id)
+            return snap.map { MarketFormatters.changeDisplayString(snapshot: $0, isIndex: activeInstrument.isIndex, format: changeFormat) } ?? "--"
+        }()
+        let arcHint: String = {
+            if (widgetKind == .marketClockQuick || widgetKind == .marketCountdown), let eval = activeEvaluation {
+                let guidance = eval.phaseGuidance
+                if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget, !eval.calendarStale {
+                    let cd = MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false)
+                    return "\(guidance.phaseBadgeZh) \(guidance.nextEventLabelZh)\(cd)"
+                }
+                return guidance.phaseBadgeZh
+            }
+            return activeInstrument.displayNameZh
         }()
 
         ZStack(alignment: .bottomTrailing) {
@@ -583,6 +861,10 @@ struct ComplicationPreviewView: View {
                 .offset(x: diameter * 0.25, y: diameter * 0.25)
 
             VStack(alignment: .trailing, spacing: 1) {
+                Text(arcHint)
+                    .font(.system(size: 7.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
                 Text(primaryLabel)
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(accent)
@@ -591,39 +873,107 @@ struct ComplicationPreviewView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
-            .padding(10)
+            .padding(8)
         }
-        .frame(width: diameter, height: diameter * 0.72)
+        .frame(width: diameter, height: diameter * 0.76)
         .clipped()
     }
 
     // MARK: - Helpers
 
+    @ViewBuilder
+    private func countdownView(eval: MarketEvaluation, target: Date) -> some View {
+        let shouldTick = !isSimulatedPhaseActive && previewShowSeconds && !simulateAOD && target.timeIntervalSince(eval.evaluatedAt) <= 86_400
+        if shouldTick {
+            SafeCountdownText(
+                startDate: eval.evaluatedAt,
+                targetDate: target,
+                pausedFallbackText: MarketFormatters.countdownString(from: eval.evaluatedAt, to: target, includeSeconds: false),
+                showSeconds: true,
+                isLuminanceReduced: simulateAOD
+            )
+        } else {
+            Text(compactDurationClock(from: eval.evaluatedAt, to: target))
+        }
+    }
+
+    private func compactDurationClock(from now: Date, to target: Date) -> String {
+        let seconds = target.timeIntervalSince(now)
+        guard seconds.isFinite, seconds > 0 else { return "00:00" }
+        if seconds < 86_400 {
+            let totalMins = Int(seconds) / 60
+            let h = totalMins / 60
+            let m = totalMins % 60
+            return String(format: "%02d:%02d", h, m)
+        }
+        return MarketFormatters.countdownString(from: now, to: target, includeSeconds: false)
+    }
+
     private func rectangularQuoteLine(
         meta: InstrumentMetadata,
-        snap: QuoteSnapshot?,
-        exchangeTZ: TimeZone
+        snap: QuoteSnapshot?
     ) -> some View {
-        let delta = snap?.changePercent ?? snap?.change
+        let delta = (changeFormat == .amount) ? (snap?.change ?? snap?.changePercent) : (snap?.changePercent ?? snap?.change)
         return HStack(spacing: 4) {
-            Text(meta.displayNameZh)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
+            Text(meta.isIndex ? meta.displayNameZh : meta.id.symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
+            Spacer(minLength: 2)
             if let snap, snap.quality != .unavailable {
-                Text("\(MarketTheme.trendSymbol(for: delta)) \(MarketFormatters.changePercentString(snap.changePercent))")
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                if appState.config.showPrice && changeFormat != .both {
+                    Text(MarketFormatters.priceString(snap.price, isIndex: meta.isIndex, hidden: false))
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+                let changeText = MarketFormatters.changeDisplayString(snapshot: snap, isIndex: meta.isIndex, format: changeFormat)
+                Text("\(MarketTheme.trendSymbol(for: delta)) \(changeText)")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(tintedColor(MarketTheme.trendColor(for: delta, convention: previewColorConvention)))
-                Spacer(minLength: 2)
-                Text(MarketFormatters.timeString(snap.sourceTimestamp, mode: appState.config.displayTimezone, exchangeTimeZone: exchangeTZ))
-                    .font(.system(size: 9).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             } else {
-                Spacer(minLength: 2)
-                Text(appState.config.providerMode == .clockOnly ? "纯时钟模式" : "暂无行情")
+                Text(appState.config.providerMode == .clockOnly ? "纯时钟" : "暂无行情")
                     .font(.system(size: 9.5))
                     .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
             }
+        }
+    }
+
+    private func secondaryPhaseSummary(eval: MarketEvaluation, guidance: PhaseGuidance) -> String {
+        if let secLabel = guidance.secondaryEventLabelZh,
+           let secDate = guidance.secondaryEventDate {
+            let t = MarketFormatters.timeString(secDate, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
+            let tzLabel = MarketFormatters.timezoneLabel(mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
+            return "\(secLabel) \(t) · \(tzLabel)"
+        }
+        if let open = eval.nextRegularOpen, let close = eval.finalRegularClose, close > open {
+            let o = MarketFormatters.timeString(open, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
+            let c = MarketFormatters.timeString(close, mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
+            return "开 \(o) · 收 \(c)"
+        }
+        return eval.specialReason ?? MarketFormatters.timezoneLabel(mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone)
+    }
+
+    @ViewBuilder
+    private func pureClockFooterView(eval: MarketEvaluation) -> some View {
+        if let progress = eval.phaseProgress, eval.status.isTradingActive, !eval.calendarStale {
+            HStack(spacing: 6) {
+                ProgressView(value: min(max(progress, 0), 1))
+                    .progressViewStyle(.linear)
+                    .tint(faceTheme == .accented ? activeAccent : MarketTheme.statusColor(for: eval.status))
+                Text(MarketFormatters.timezoneLabel(mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone))
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.white.opacity(0.68))
+                    .lineLimit(1)
+            }
+        } else {
+            Text(eval.specialReason ?? "交易日 \(eval.tradeDate.isEmpty ? "--" : eval.tradeDate) · \(MarketFormatters.timezoneLabel(mode: appState.config.displayTimezone, exchangeTimeZone: eval.timeZone))")
+                .font(.system(size: 9.5).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1)
         }
     }
 
@@ -633,6 +983,16 @@ struct ComplicationPreviewView: View {
         }
         let ts = MarketFormatters.timeString(snap.sourceTimestamp, mode: appState.config.displayTimezone, exchangeTimeZone: exchangeTZ)
         return "行情 \(ts) · \(snap.quality.localizedLabelZh(delaySeconds: snap.delaySeconds))"
+    }
+
+    private func previewSnapshot(for id: InstrumentID) -> QuoteSnapshot? {
+        if let real = appState.snapshots[id] {
+            return real
+        }
+        if useDemoQuotesWhenEmpty || appState.config.providerMode == .demoPreview {
+            return demoSnapshots[id]
+        }
+        return nil
     }
 
     private func tintedColor(_ base: Color) -> Color {
@@ -647,5 +1007,122 @@ struct ComplicationPreviewView: View {
             return String(meta.displayNameZh.prefix(3))
         }
         return meta.id.symbol
+    }
+
+    private func loadFromConfig() {
+        let cfg = appState.config
+        selectedMarket = cfg.complicationMarket
+        includeOvernight = cfg.usIncludeOvernight
+        showExchangeLocalTime = cfg.complicationShowExchangeTime
+        stockCount = max(0, min(2, cfg.complicationStockCount))
+        changeFormat = cfg.complicationChangeFormat
+        previewColorConvention = cfg.colorConvention
+        previewShowSeconds = cfg.showSeconds
+
+        let pool = selectableInstruments.map(\.id)
+        if let first = cfg.complicationStocks.first {
+            firstStockID = first
+        } else if let fallbackFirst = pool.first {
+            firstStockID = fallbackFirst
+        }
+        if cfg.complicationStocks.count >= 2 {
+            secondStockID = cfg.complicationStocks[1]
+        } else if let fallbackSecond = pool.first(where: { $0 != firstStockID }) {
+            secondStockID = fallbackSecond
+        }
+    }
+
+    private func saveAndSyncConfiguration() async {
+        isSyncingToWatch = true
+        defer { isSyncingToWatch = false }
+
+        let persistedStocks: [InstrumentID]
+        if firstStockID == secondStockID {
+            persistedStocks = [firstStockID]
+        } else {
+            persistedStocks = [firstStockID, secondStockID]
+        }
+
+        let message = await appState.saveAndSyncComplicationPreferences(
+            marketId: selectedMarket,
+            includeOvernight: includeOvernight,
+            showExchangeTime: showExchangeLocalTime,
+            stockCount: stockCount,
+            stocks: persistedStocks,
+            changeFormat: changeFormat,
+            colorConvention: previewColorConvention
+        )
+        syncFeedbackMessage = message
+    }
+
+    private func refreshDemoPreviewQuotesIfNeeded() async {
+        guard useDemoQuotesWhenEmpty || appState.config.providerMode == .demoPreview else {
+            return
+        }
+        let targets = configuredStocks.filter { appState.snapshots[$0.id] == nil }
+        guard !targets.isEmpty else { return }
+        let demoProvider = DemoPreviewQuoteProvider()
+        if let fetched = try? await demoProvider.fetchQuotes(for: targets, clock: SystemClock()) {
+            var next = demoSnapshots
+            for snap in fetched {
+                next[snap.instrumentID] = snap
+            }
+            demoSnapshots = next
+        }
+    }
+
+    private func simulatedUSDate(for phase: USPhasePreviewOption, fallbackNow: Date) -> Date {
+        guard phase != .live else { return fallbackNow }
+        guard let nyTZ = TimeZone(identifier: "America/New_York") else { return fallbackNow }
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = nyTZ
+        cal.locale = Locale(identifier: "en_US_POSIX")
+
+        let xnasCal = appState.calendars[.xnas]
+        let closedDates = Set(
+            (xnasCal?.dailyOverrides ?? [])
+                .filter { $0.kind.isClosedDay || $0.kind == .earlyClose }
+                .map(\.date)
+        )
+
+        // Pick a real non-holiday trading weekday near today so SessionEngine computes real phase guidance.
+        var anchorDateParts: (year: Int, month: Int, day: Int) = (2026, 12, 7)
+        for dayOffset in 0...7 {
+            guard let candidate = cal.date(byAdding: .day, value: dayOffset, to: fallbackNow) else { continue }
+            let comps = cal.dateComponents([.year, .month, .day, .weekday], from: candidate)
+            guard let y = comps.year, let m = comps.month, let d = comps.day, let wd = comps.weekday else { continue }
+            let isoWeekday = (wd == 1) ? 7 : (wd - 1)
+            let dateStr = String(format: "%04d-%02d-%02d", y, m, d)
+            if (1...5).contains(isoWeekday) && !closedDates.contains(dateStr) {
+                anchorDateParts = (y, m, d)
+                break
+            }
+        }
+
+        let targetTime: (hour: Int, minute: Int)
+        switch phase {
+        case .live:
+            return fallbackNow
+        case .overnight:
+            targetTime = (1, 30)
+        case .preMarket:
+            targetTime = (8, 5)
+        case .regular:
+            targetTime = (11, 15)
+        case .afterHours:
+            targetTime = (17, 30)
+        }
+
+        var dc = DateComponents()
+        dc.calendar = cal
+        dc.timeZone = nyTZ
+        dc.year = anchorDateParts.year
+        dc.month = anchorDateParts.month
+        dc.day = anchorDateParts.day
+        dc.hour = targetTime.hour
+        dc.minute = targetTime.minute
+        dc.second = 0
+        return cal.date(from: dc) ?? fallbackNow
     }
 }

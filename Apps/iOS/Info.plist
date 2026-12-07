@@ -35,6 +35,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>MWAppGroupID</key>
+	<string>$(MW_APP_GROUP_ID)</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MarketWrist 需要本地网络访问权限，以连接您可选配置的局域网或自建 1Panel 行情与日历同步服务。</string>
 	<key>UIApplicationSceneManifest</key>

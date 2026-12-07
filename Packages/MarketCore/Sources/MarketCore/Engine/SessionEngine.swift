@@ -36,26 +36,43 @@ public struct SessionEngine: Sendable {
     }
 
     /// Evaluates a single market using the configured `CalendarRepository`.
-    public func evaluate(marketId: MarketID, at date: Date? = nil) throws -> MarketEvaluation {
+    public func evaluate(
+        marketId: MarketID,
+        at date: Date? = nil,
+        includeOvernight: Bool = false
+    ) throws -> MarketEvaluation {
         guard let repository else {
             throw CalendarRepositoryError.calendarNotFound(marketId)
         }
         let calendarFile = try repository.calendar(for: marketId)
-        return Self.evaluate(calendar: calendarFile, at: date ?? clock.now)
+        return Self.evaluate(calendar: calendarFile, at: date ?? clock.now, includeOvernight: includeOvernight)
     }
 
     /// Evaluates multiple markets, omitting any that cannot be loaded from the repository.
-    public func evaluateAll(marketIds: [MarketID] = MarketID.allCases, at date: Date? = nil) -> [MarketEvaluation] {
+    public func evaluateAll(
+        marketIds: [MarketID] = MarketID.allCases,
+        at date: Date? = nil,
+        includeOvernight: Bool = false
+    ) -> [MarketEvaluation] {
         let targetDate = date ?? clock.now
-        return marketIds.compactMap { try? evaluate(marketId: $0, at: targetDate) }
+        return marketIds.compactMap { try? evaluate(marketId: $0, at: targetDate, includeOvernight: includeOvernight) }
     }
 
     /// Evaluates a market calendar purely from `calendar` and a UTC `Date`.
-    public static func evaluate(calendar calendarFile: MarketCalendarFile, at evaluatedAt: Date) -> MarketEvaluation {
+    public static func evaluate(
+        calendar calendarFile: MarketCalendarFile,
+        at evaluatedAt: Date,
+        includeOvernight: Bool = false
+    ) -> MarketEvaluation {
         guard let timeZone = TimeZone(identifier: calendarFile.timezone),
               let coverageStartParts = CalendarValidator.parseLocalDate(calendarFile.coverageStart),
               let coverageEndParts = CalendarValidator.parseLocalDate(calendarFile.coverageEnd) else {
-            return staleEvaluation(calendarFile: calendarFile, evaluatedAt: evaluatedAt, reason: "日历配置无效")
+            return staleEvaluation(
+                calendarFile: calendarFile,
+                evaluatedAt: evaluatedAt,
+                reason: "日历配置无效",
+                includeOvernight: includeOvernight
+            )
         }
 
         var gregorian = Calendar(identifier: .gregorian)
@@ -66,7 +83,12 @@ public struct SessionEngine: Sendable {
         guard let localYear = localComponents.year,
               let localMonth = localComponents.month,
               let localDay = localComponents.day else {
-            return staleEvaluation(calendarFile: calendarFile, evaluatedAt: evaluatedAt, reason: "无法解析当地时间")
+            return staleEvaluation(
+                calendarFile: calendarFile,
+                evaluatedAt: evaluatedAt,
+                reason: "无法解析当地时间",
+                includeOvernight: includeOvernight
+            )
         }
         let localDateString = formatDate(year: localYear, month: localMonth, day: localDay)
 
@@ -95,7 +117,12 @@ public struct SessionEngine: Sendable {
             minute: 0,
             in: gregorian
         ) else {
-            return staleEvaluation(calendarFile: calendarFile, evaluatedAt: evaluatedAt, reason: "日历范围解析失败")
+            return staleEvaluation(
+                calendarFile: calendarFile,
+                evaluatedAt: evaluatedAt,
+                reason: "日历范围解析失败",
+                includeOvernight: includeOvernight
+            )
         }
 
         // Strict boundary: beyond coverage range, mark calendarStale = true and status = .unknown without guessing holidays.
@@ -104,7 +131,8 @@ public struct SessionEngine: Sendable {
                 calendarFile: calendarFile,
                 evaluatedAt: evaluatedAt,
                 tradeDate: localDateString,
-                reason: "日历已超出覆盖范围（至 \(calendarFile.coverageEnd)），请更新日历"
+                reason: "日历已超出覆盖范围（至 \(calendarFile.coverageEnd)），请更新日历",
+                includeOvernight: includeOvernight
             )
         }
 
@@ -118,7 +146,8 @@ public struct SessionEngine: Sendable {
             $0.date >= localDateString
         }
 
-        // Scan [localDate - 1, localDate, localDate + 1] first so cross-midnight sessions and TZ offsets are exact.
+        // Scan [localDate - 1, localDate, localDate + 1, localDate + 2] so cross-midnight sessions,
+        // US overnight sessions (starting D-1 20:00 ET for trade date D), and TZ offsets are exact.
         let prevDate = stepLocalDate(from: localDayStart, byDays: -1, in: gregorian)
         let currDate: (year: Int, month: Int, day: Int, string: String)? = (
             year: localYear,
@@ -127,8 +156,11 @@ public struct SessionEngine: Sendable {
             string: localDateString
         )
         let nextDate = stepLocalDate(from: localDayStart, byDays: 1, in: gregorian)
+        let nextNextDate = stepLocalDate(from: localDayStart, byDays: 2, in: gregorian)
 
-        let candidateDays = [prevDate, currDate, nextDate].compactMap { $0 }
+        let candidateDays = [prevDate, currDate, nextDate, nextNextDate]
+            .compactMap { $0 }
+            .filter { $0.string >= calendarFile.coverageStart && $0.string <= calendarFile.coverageEnd }
         let candidateSchedules = candidateDays.map { day in
             resolveDay(
                 year: day.year,
@@ -137,7 +169,8 @@ public struct SessionEngine: Sendable {
                 dateString: day.string,
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
-                gregorian: gregorian
+                gregorian: gregorian,
+                includeOvernight: includeOvernight
             )
         }
 
@@ -160,7 +193,8 @@ public struct SessionEngine: Sendable {
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
                 gregorian: gregorian,
-                regularOnly: false
+                regularOnly: false,
+                includeOvernight: includeOvernight
             )
 
             let sameDayNextRegular = daySessions.first { $0.type.isRegularSession && $0.start > evaluatedAt }
@@ -171,7 +205,8 @@ public struct SessionEngine: Sendable {
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
                 gregorian: gregorian,
-                regularOnly: true
+                regularOnly: true,
+                includeOvernight: includeOvernight
             )?.start
 
             let finalRegularClose = daySessions.last(where: { $0.type.isRegularSession })?.end
@@ -198,7 +233,8 @@ public struct SessionEngine: Sendable {
                 coverageEnd: calendarFile.coverageEnd,
                 venueStatus: "SCHEDULED",
                 phaseProgress: active.session.progress(at: evaluatedAt),
-                nextHolidayOrSpecial: nextHolidayOrSpecial
+                nextHolidayOrSpecial: nextHolidayOrSpecial,
+                includeOvernight: includeOvernight
             )
         }
 
@@ -211,7 +247,8 @@ public struct SessionEngine: Sendable {
                 dateString: localDateString,
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
-                gregorian: gregorian
+                gregorian: gregorian,
+                includeOvernight: includeOvernight
             )
 
         let daySessions = localSchedule.sessions
@@ -236,7 +273,8 @@ public struct SessionEngine: Sendable {
                         calendarFile: calendarFile,
                         overridesByDate: overridesByDate,
                         gregorian: gregorian,
-                        regularOnly: true
+                        regularOnly: true,
+                        includeOvernight: includeOvernight
                     )?.start
 
                 return MarketEvaluation(
@@ -261,7 +299,8 @@ public struct SessionEngine: Sendable {
                     coverageEnd: calendarFile.coverageEnd,
                     venueStatus: "SCHEDULED",
                     phaseProgress: progress,
-                    nextHolidayOrSpecial: nextHolidayOrSpecial
+                    nextHolidayOrSpecial: nextHolidayOrSpecial,
+                    includeOvernight: includeOvernight
                 )
             }
 
@@ -275,7 +314,8 @@ public struct SessionEngine: Sendable {
                         calendarFile: calendarFile,
                         overridesByDate: overridesByDate,
                         gregorian: gregorian,
-                        regularOnly: true
+                        regularOnly: true,
+                        includeOvernight: includeOvernight
                     )?.start
 
                 return MarketEvaluation(
@@ -300,7 +340,8 @@ public struct SessionEngine: Sendable {
                     coverageEnd: calendarFile.coverageEnd,
                     venueStatus: "SCHEDULED",
                     phaseProgress: nil,
-                    nextHolidayOrSpecial: nextHolidayOrSpecial
+                    nextHolidayOrSpecial: nextHolidayOrSpecial,
+                    includeOvernight: includeOvernight
                 )
             }
 
@@ -312,7 +353,8 @@ public struct SessionEngine: Sendable {
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
                 gregorian: gregorian,
-                regularOnly: false
+                regularOnly: false,
+                includeOvernight: includeOvernight
             )
             let futureRegular = findFirstFutureSession(
                 afterLocalDate: localDateString,
@@ -321,7 +363,8 @@ public struct SessionEngine: Sendable {
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
                 gregorian: gregorian,
-                regularOnly: true
+                regularOnly: true,
+                includeOvernight: includeOvernight
             )?.start
 
             return MarketEvaluation(
@@ -346,7 +389,8 @@ public struct SessionEngine: Sendable {
                 coverageEnd: calendarFile.coverageEnd,
                 venueStatus: "SCHEDULED",
                 phaseProgress: nil,
-                nextHolidayOrSpecial: nextHolidayOrSpecial
+                nextHolidayOrSpecial: nextHolidayOrSpecial,
+                includeOvernight: includeOvernight
             )
         }
 
@@ -370,7 +414,8 @@ public struct SessionEngine: Sendable {
             calendarFile: calendarFile,
             overridesByDate: overridesByDate,
             gregorian: gregorian,
-            regularOnly: false
+            regularOnly: false,
+            includeOvernight: includeOvernight
         )
         let futureRegular = findFirstFutureSession(
             afterLocalDate: localDateString,
@@ -379,7 +424,8 @@ public struct SessionEngine: Sendable {
             calendarFile: calendarFile,
             overridesByDate: overridesByDate,
             gregorian: gregorian,
-            regularOnly: true
+            regularOnly: true,
+            includeOvernight: includeOvernight
         )?.start
 
         return MarketEvaluation(
@@ -404,7 +450,8 @@ public struct SessionEngine: Sendable {
             coverageEnd: calendarFile.coverageEnd,
             venueStatus: "SCHEDULED",
             phaseProgress: nil,
-            nextHolidayOrSpecial: nextHolidayOrSpecial
+            nextHolidayOrSpecial: nextHolidayOrSpecial,
+            includeOvernight: includeOvernight
         )
     }
 
@@ -442,23 +489,30 @@ public struct SessionEngine: Sendable {
     public func timelineBoundaryDates(
         for marketId: MarketID,
         from startDate: Date? = nil,
-        limit: Int = 24
+        limit: Int = 24,
+        includeOvernight: Bool = false
     ) -> [Date] {
         guard let calendarFile = repository?.loadedCalendar(for: marketId) else { return [] }
-        return Self.timelineBoundaryDates(for: calendarFile, from: startDate ?? clock.now, limit: limit)
+        return Self.timelineBoundaryDates(
+            for: calendarFile,
+            from: startDate ?? clock.now,
+            limit: limit,
+            includeOvernight: includeOvernight
+        )
     }
 
     public static func timelineBoundaryDates(
         for calendarFile: MarketCalendarFile,
         from startDate: Date,
-        limit: Int = 24
+        limit: Int = 24,
+        includeOvernight: Bool = false
     ) -> [Date] {
         guard limit > 0 else { return [] }
         var boundaries: [Date] = [startDate]
         var cursor = startDate
 
         for _ in 0..<limit {
-            let eval = evaluate(calendar: calendarFile, at: cursor)
+            let eval = evaluate(calendar: calendarFile, at: cursor, includeOvernight: includeOvernight)
             if eval.calendarStale {
                 break
             }
@@ -483,16 +537,23 @@ public struct SessionEngine: Sendable {
     public func upcomingSessions(
         for marketId: MarketID,
         from startDate: Date? = nil,
-        days: Int = 7
+        days: Int = 7,
+        includeOvernight: Bool = false
     ) -> [ResolvedSession] {
         guard let calendarFile = repository?.loadedCalendar(for: marketId) else { return [] }
-        return Self.upcomingSessions(for: calendarFile, from: startDate ?? clock.now, days: days)
+        return Self.upcomingSessions(
+            for: calendarFile,
+            from: startDate ?? clock.now,
+            days: days,
+            includeOvernight: includeOvernight
+        )
     }
 
     public static func upcomingSessions(
         for calendarFile: MarketCalendarFile,
         from startDate: Date,
-        days: Int = 7
+        days: Int = 7,
+        includeOvernight: Bool = false
     ) -> [ResolvedSession] {
         guard days > 0,
               let timeZone = TimeZone(identifier: calendarFile.timezone),
@@ -528,7 +589,8 @@ public struct SessionEngine: Sendable {
                 dateString: stepped.string,
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
-                gregorian: gregorian
+                gregorian: gregorian,
+                includeOvernight: includeOvernight
             )
             for session in daySchedule.sessions where session.end > startDate {
                 collected.append(session)
@@ -560,7 +622,8 @@ public struct SessionEngine: Sendable {
         calendarFile: MarketCalendarFile,
         evaluatedAt: Date,
         tradeDate: String = "",
-        reason: String
+        reason: String,
+        includeOvernight: Bool = false
     ) -> MarketEvaluation {
         MarketEvaluation(
             marketId: calendarFile.marketId,
@@ -584,7 +647,8 @@ public struct SessionEngine: Sendable {
             coverageEnd: calendarFile.coverageEnd,
             venueStatus: "CALENDAR_STALE",
             phaseProgress: nil,
-            nextHolidayOrSpecial: nil
+            nextHolidayOrSpecial: nil,
+            includeOvernight: includeOvernight
         )
     }
 
@@ -595,7 +659,8 @@ public struct SessionEngine: Sendable {
         dateString: String,
         calendarFile: MarketCalendarFile,
         overridesByDate: [String: DailyOverride],
-        gregorian: Calendar
+        gregorian: Calendar,
+        includeOvernight: Bool = false
     ) -> ResolvedDaySchedule {
         guard let noon = makeZonedDate(year: year, month: month, day: day, hour: 12, minute: 0, in: gregorian) else {
             return ResolvedDaySchedule(
@@ -647,7 +712,7 @@ public struct SessionEngine: Sendable {
             specialReason = nil
         }
 
-        let resolvedSessions: [ResolvedSession] = templates.compactMap { template in
+        var resolvedSessions: [ResolvedSession] = templates.compactMap { template in
             guard let startParsed = CalendarValidator.parseLocalTime(template.startLocal),
                   let endParsed = CalendarValidator.parseLocalTime(template.endLocal),
                   let startDate = makeZonedDate(
@@ -741,6 +806,30 @@ public struct SessionEngine: Sendable {
             )
         }
 
+        if includeOvernight,
+           calendarFile.marketId == .xnas,
+           let preMarket = resolvedSessions.first(where: { $0.type == .preMarket }),
+           let prevDay = stepLocalDate(from: noon, byDays: -1, in: gregorian),
+           let overnightStart = makeZonedDate(
+            year: prevDay.year,
+            month: prevDay.month,
+            day: prevDay.day,
+            hour: 20,
+            minute: 0,
+            in: gregorian
+           ),
+           preMarket.start > overnightStart {
+            let overnightSession = ResolvedSession(
+                id: "\(calendarFile.marketId.rawValue):\(dateString):\(SessionType.overnight.rawValue):20:00",
+                type: .overnight,
+                tradeDate: dateString,
+                start: overnightStart,
+                end: preMarket.start,
+                randomCloseWindow: nil
+            )
+            resolvedSessions.insert(overnightSession, at: 0)
+        }
+
         return ResolvedDaySchedule(
             dateString: dateString,
             sessions: resolvedSessions,
@@ -758,7 +847,8 @@ public struct SessionEngine: Sendable {
         calendarFile: MarketCalendarFile,
         overridesByDate: [String: DailyOverride],
         gregorian: Calendar,
-        regularOnly: Bool
+        regularOnly: Bool,
+        includeOvernight: Bool = false
     ) -> ResolvedSession? {
         guard let parts = CalendarValidator.parseLocalDate(localDateString),
               let noon = makeZonedDate(year: parts.year, month: parts.month, day: parts.day, hour: 12, minute: 0, in: gregorian) else {
@@ -778,7 +868,8 @@ public struct SessionEngine: Sendable {
                 dateString: stepped.string,
                 calendarFile: calendarFile,
                 overridesByDate: overridesByDate,
-                gregorian: gregorian
+                gregorian: gregorian,
+                includeOvernight: includeOvernight
             )
             if let found = schedule.sessions.first(where: { session in
                 session.start > evaluatedAt && (!regularOnly || session.type.isRegularSession)

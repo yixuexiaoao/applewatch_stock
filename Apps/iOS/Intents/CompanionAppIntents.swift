@@ -146,13 +146,20 @@ public struct QueryMarketStatusIntent: AppIntent, Sendable {
         let now = Date()
 
         if let targetMarket = market?.marketId {
-            let eval = try engine.evaluate(marketId: targetMarket, at: now)
+            let eval = try engine.evaluate(
+                marketId: targetMarket,
+                at: now,
+                includeOvernight: config.usIncludeOvernight
+            )
             let summary = Self.formatSummary(for: eval, timezoneMode: config.displayTimezone, now: now)
             return .result(dialog: IntentDialog(stringLiteral: summary))
         }
 
         let selected = config.selectedMarkets.isEmpty ? MarketID.allCases : config.selectedMarkets
-        let evaluations = engine.relaySorted(engine.evaluateAll(marketIds: selected, at: now), pinnedMarket: config.pinnedMarket)
+        let evaluations = engine.relaySorted(
+            engine.evaluateAll(marketIds: selected, at: now, includeOvernight: config.usIncludeOvernight),
+            pinnedMarket: config.pinnedMarket
+        )
         guard !evaluations.isEmpty else {
             return .result(dialog: "暂无可用的市场交易日历。")
         }
@@ -171,14 +178,13 @@ public struct QueryMarketStatusIntent: AppIntent, Sendable {
         if eval.calendarStale {
             return "\(eval.shortCode)日历已超过覆盖日期（\(eval.coverageEnd)），请更新日历"
         }
-        let statusText = eval.status.localizedTitleZh
-        if let target = eval.primaryCountdownTarget {
+        let guidance = eval.phaseGuidance
+        if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
             let countdown = MarketFormatters.countdownString(from: now, to: target, includeSeconds: false)
             let targetTime = MarketFormatters.dateTimeShortString(target, mode: timezoneMode, exchangeTimeZone: eval.timeZone)
-            let phaseDesc = eval.status.isTradingActive ? "距当前阶段结束" : "距下一节点"
-            return "\(eval.shortCode)\(statusText)，\(phaseDesc)还有 \(countdown)（\(targetTime)）"
+            return "\(eval.shortCode)\(guidance.phaseBadgeZh)，\(guidance.nextEventLabelZh)还有 \(countdown)（\(targetTime)）"
         }
-        return "\(eval.shortCode)\(statusText)"
+        return "\(eval.shortCode)\(guidance.phaseBadgeZh)"
     }
 }
 

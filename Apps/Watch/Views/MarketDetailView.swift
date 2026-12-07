@@ -49,6 +49,12 @@ public struct MarketDetailView: View {
                     }
                 }
 
+                if marketId == .xnas && (evaluation.daySessions.isEmpty || !appState.config.usIncludeOvernight) {
+                    Section("美股四段交易时段") {
+                        usFourSessionReferenceSection
+                    }
+                }
+
                 let indices = marketIndices
                 if !indices.isEmpty {
                     Section("主要指数") {
@@ -101,6 +107,12 @@ public struct MarketDetailView: View {
     @ViewBuilder
     private func headerSection(_ evaluation: MarketEvaluation) -> some View {
         let isPinned = appState.config.pinnedMarket == marketId
+        let guidance = evaluation.phaseGuidance
+        let localClock = MarketFormatters.exchangeLocalClockString(
+            date: appState.currentDate,
+            marketId: evaluation.marketId,
+            exchangeTimeZone: evaluation.timeZone
+        )
 
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -118,15 +130,17 @@ public struct MarketDetailView: View {
                 .accessibilityLabel(isPinned ? "取消置顶" : "置顶该市场")
             }
 
-            SessionStatusBadge(
-                status: evaluation.status,
-                compact: false,
-                calendarStale: evaluation.calendarStale
-            )
+            HStack(spacing: 6) {
+                phasePill(evaluation: evaluation, guidance: guidance)
+                Spacer(minLength: 4)
+                Text(localClock)
+                    .font(.caption2.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
 
-            if let target = evaluation.primaryCountdownTarget, !evaluation.calendarStale {
+            if let target = guidance.nextEventDate ?? evaluation.primaryCountdownTarget, !evaluation.calendarStale {
                 HStack(spacing: 4) {
-                    Text(evaluation.status.isTradingActive ? "距离下一节点" : "距离开盘")
+                    Text(guidance.nextEventLabelZh)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -145,7 +159,43 @@ public struct MarketDetailView: View {
                     .font(.callout.weight(.semibold))
                 }
             }
+
+            if let secLabel = guidance.secondaryEventLabelZh, let secDate = guidance.secondaryEventDate, !evaluation.calendarStale {
+                let secTime = MarketFormatters.timeString(
+                    secDate,
+                    mode: appState.config.displayTimezone,
+                    exchangeTimeZone: evaluation.timeZone,
+                    includeSeconds: false
+                )
+                let tzName = MarketFormatters.timezoneLabel(
+                    mode: appState.config.displayTimezone,
+                    exchangeTimeZone: evaluation.timeZone
+                )
+                Text("\(secLabel)：\(secTime)（\(tzName)）")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func phasePill(evaluation: MarketEvaluation, guidance: PhaseGuidance) -> some View {
+        let tint: Color = evaluation.calendarStale ? .orange : MarketTheme.statusColor(for: evaluation.status)
+        let icon: String = evaluation.calendarStale
+            ? "exclamationmark.triangle.fill"
+            : MarketTheme.statusSystemImage(for: evaluation.status)
+
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption)
+            Text(guidance.phaseBadgeZh)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(tint.opacity(0.16), in: Capsule())
     }
 
     @ViewBuilder
@@ -198,10 +248,14 @@ public struct MarketDetailView: View {
     private func timezoneComparisonSection(_ evaluation: MarketEvaluation) -> some View {
         let userMode = appState.config.displayTimezone
         let userLabel = MarketFormatters.timezoneLabel(mode: userMode, exchangeTimeZone: evaluation.timeZone)
-        let exchangeLabel = MarketFormatters.timezoneLabel(mode: .exchange, exchangeTimeZone: evaluation.timeZone)
+        let exchangeShort = MarketFormatters.marketTimeZoneShortName(
+            for: evaluation.marketId,
+            at: appState.currentDate,
+            timeZone: evaluation.timeZone
+        )
 
         labeledRow(
-            title: "交易所时间 (\(exchangeLabel))",
+            title: "市场当地时间 (\(exchangeShort))",
             value: MarketFormatters.timeString(
                 appState.currentDate,
                 mode: .exchange,
@@ -224,6 +278,13 @@ public struct MarketDetailView: View {
 
         labeledRow(title: "归属交易日", value: evaluation.tradeDate.isEmpty ? "--" : evaluation.tradeDate)
 
+        if marketId == .xnas {
+            labeledRow(
+                title: "美股夜盘时段",
+                value: appState.config.usIncludeOvernight ? "已开启 (20:00–04:00)" : "已关闭"
+            )
+        }
+
         if let nextOpen = evaluation.nextRegularOpen {
             labeledRow(
                 title: "下次常规开盘",
@@ -244,7 +305,7 @@ public struct MarketDetailView: View {
 
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(session.type.localizedTitleZh)
+                Text(sessionTitle(for: session, marketId: evaluation.marketId))
                     .font(.caption.weight(isCurrent ? .bold : .medium))
                     .foregroundStyle(isCurrent ? MarketTheme.sessionColor(for: session.type) : .primary)
                 Spacer()
@@ -261,9 +322,23 @@ public struct MarketDetailView: View {
 
             let startStr = MarketFormatters.timeString(session.start, mode: mode, exchangeTimeZone: evaluation.timeZone)
             let endStr = MarketFormatters.timeString(session.end, mode: mode, exchangeTimeZone: evaluation.timeZone)
-            Text("\(startStr) – \(endStr)")
+            let tzLabel = MarketFormatters.timezoneLabel(mode: mode, exchangeTimeZone: evaluation.timeZone)
+            Text("\(startStr) – \(endStr) (\(tzLabel))")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
+
+            if mode != .exchange {
+                let exStart = MarketFormatters.timeString(session.start, mode: .exchange, exchangeTimeZone: evaluation.timeZone)
+                let exEnd = MarketFormatters.timeString(session.end, mode: .exchange, exchangeTimeZone: evaluation.timeZone)
+                let exName = MarketFormatters.marketTimeZoneShortName(
+                    for: evaluation.marketId,
+                    at: session.start,
+                    timeZone: evaluation.timeZone
+                )
+                Text("\(exName) \(exStart) – \(exEnd)")
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
 
             if let window = session.randomCloseWindow {
                 let randomText = MarketFormatters.randomWindowString(window, mode: mode, exchangeTimeZone: evaluation.timeZone)
@@ -273,6 +348,30 @@ public struct MarketDetailView: View {
             }
         }
         .padding(.vertical, 1)
+    }
+
+    @ViewBuilder
+    private var usFourSessionReferenceSection: some View {
+        labeledRow(
+            title: "夜盘",
+            value: appState.config.usIncludeOvernight ? "美东 20:00–04:00" : "美东 20:00–04:00 (已关)"
+        )
+        labeledRow(title: "早盘（盘前）", value: "美东 04:00–09:30")
+        labeledRow(title: "常规正盘", value: "美东 09:30–16:00")
+        labeledRow(title: "盘后", value: "美东 16:00–20:00")
+    }
+
+    private func sessionTitle(for session: ResolvedSession, marketId: MarketID) -> String {
+        if marketId == .xnas {
+            switch session.type {
+            case .overnight: return "夜盘"
+            case .preMarket: return "早盘（盘前）"
+            case .regular: return "常规正盘"
+            case .afterHours: return "盘后"
+            default: break
+            }
+        }
+        return session.type.localizedTitleZh
     }
 
     private func hasRandomCloseWindow(in evaluation: MarketEvaluation) -> Bool {

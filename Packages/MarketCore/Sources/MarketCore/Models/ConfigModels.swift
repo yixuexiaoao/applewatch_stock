@@ -37,6 +37,27 @@ public enum TimezoneDisplayMode: String, CaseIterable, Codable, Sendable, Hashab
     }
 }
 
+/// Display format for price changes on compact widgets and watchOS complications.
+public enum ChangeDisplayFormat: String, CaseIterable, Codable, Sendable, Hashable {
+    case percent = "PERCENT"
+    case amount = "AMOUNT"
+    case both = "BOTH"
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        self = ChangeDisplayFormat(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) ?? .percent
+    }
+
+    public var localizedTitleZh: String {
+        switch self {
+        case .percent: return "涨跌幅"
+        case .amount: return "涨跌额"
+        case .both: return "涨跌额+涨跌幅"
+        }
+    }
+}
+
 /// Quote data source mode configured by the user.
 public enum ProviderMode: String, CaseIterable, Codable, Sendable, Hashable {
     case clockOnly = "CLOCK_ONLY"
@@ -122,6 +143,12 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
     public var providerMode: ProviderMode
     public var serverBaseURL: String?
     public var lowDataModeAware: Bool
+    public var usIncludeOvernight: Bool
+    public var complicationMarket: MarketID
+    public var complicationStockCount: Int
+    public var complicationStocks: [InstrumentID]
+    public var complicationChangeFormat: ChangeDisplayFormat
+    public var complicationShowExchangeTime: Bool
 
     public init(
         schemaVersion: Int = UserConfig.currentSchemaVersion,
@@ -142,7 +169,16 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         reminderRules: [ReminderRule] = [],
         providerMode: ProviderMode = .clockOnly,
         serverBaseURL: String? = nil,
-        lowDataModeAware: Bool = true
+        lowDataModeAware: Bool = true,
+        usIncludeOvernight: Bool = true,
+        complicationMarket: MarketID = .xnas,
+        complicationStockCount: Int = 2,
+        complicationStocks: [InstrumentID] = [
+            InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
+            InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "NVDA")
+        ],
+        complicationChangeFormat: ChangeDisplayFormat = .percent,
+        complicationShowExchangeTime: Bool = true
     ) {
         self.schemaVersion = schemaVersion
         self.revision = revision
@@ -163,6 +199,12 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         self.providerMode = providerMode
         self.serverBaseURL = serverBaseURL
         self.lowDataModeAware = lowDataModeAware
+        self.usIncludeOvernight = usIncludeOvernight
+        self.complicationMarket = complicationMarket
+        self.complicationStockCount = complicationStockCount
+        self.complicationStocks = complicationStocks
+        self.complicationChangeFormat = complicationChangeFormat
+        self.complicationShowExchangeTime = complicationShowExchangeTime
     }
 
     public static let `default` = UserConfig()
@@ -187,6 +229,12 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         case providerMode
         case serverBaseURL
         case lowDataModeAware
+        case usIncludeOvernight
+        case complicationMarket
+        case complicationStockCount
+        case complicationStocks
+        case complicationChangeFormat
+        case complicationShowExchangeTime
     }
 
     /// Fault-tolerant decoder preserving defaults for fields missing in older schema payloads.
@@ -213,6 +261,12 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         self.providerMode = try c.decodeIfPresent(ProviderMode.self, forKey: .providerMode) ?? .clockOnly
         self.serverBaseURL = try c.decodeIfPresent(String.self, forKey: .serverBaseURL)
         self.lowDataModeAware = try c.decodeIfPresent(Bool.self, forKey: .lowDataModeAware) ?? true
+        self.usIncludeOvernight = try c.decodeIfPresent(Bool.self, forKey: .usIncludeOvernight) ?? defaults.usIncludeOvernight
+        self.complicationMarket = try c.decodeIfPresent(MarketID.self, forKey: .complicationMarket) ?? defaults.complicationMarket
+        self.complicationStockCount = try c.decodeIfPresent(Int.self, forKey: .complicationStockCount) ?? defaults.complicationStockCount
+        self.complicationStocks = try c.decodeIfPresent([InstrumentID].self, forKey: .complicationStocks) ?? defaults.complicationStocks
+        self.complicationChangeFormat = try c.decodeIfPresent(ChangeDisplayFormat.self, forKey: .complicationChangeFormat) ?? defaults.complicationChangeFormat
+        self.complicationShowExchangeTime = try c.decodeIfPresent(Bool.self, forKey: .complicationShowExchangeTime) ?? defaults.complicationShowExchangeTime
     }
 }
 
@@ -235,6 +289,8 @@ public enum ConfigMerger {
 
         config.watchlist = deduplicatePreservingOrder(config.watchlist)
         config.indexList = deduplicatePreservingOrder(config.indexList)
+        config.complicationStockCount = max(0, min(2, config.complicationStockCount))
+        config.complicationStocks = deduplicatePreservingOrder(config.complicationStocks)
 
         config.watchlistGroups = deduplicateGroups(config.watchlistGroups)
         config.reminderRules = config.reminderRules.map { rule in

@@ -161,6 +161,110 @@ public enum MarketFormatters {
         return "\(startText)–\(endText)"
     }
 
+    /// Returns a concise Chinese short name for the market's exchange timezone.
+    public static func marketTimeZoneShortName(
+        for marketId: MarketID,
+        at date: Date = Date(),
+        timeZone: TimeZone
+    ) -> String {
+        _ = date
+        _ = timeZone
+        switch marketId {
+        case .xnas: return "美东"
+        case .xshg: return "北京"
+        case .xhkg: return "香港"
+        case .xtks: return "东京"
+        case .xkrx: return "首尔"
+        }
+    }
+
+    /// Formats the exchange-local wall-clock time prefixed with its short Chinese timezone label (e.g. `"美东 08:05"`).
+    public static func exchangeLocalClockString(
+        date: Date,
+        marketId: MarketID,
+        exchangeTimeZone: TimeZone
+    ) -> String {
+        let tzName = marketTimeZoneShortName(for: marketId, at: date, timeZone: exchangeTimeZone)
+        let clock = cache.formatDate(date, format: "HH:mm", timeZone: exchangeTimeZone)
+        return "\(tzName) \(clock)"
+    }
+
+    /// Formats a compact signed price/index amount delta (e.g. `"+4.40"`, `"-$2.15"`, `"+120"`).
+    /// Returns `"--"` when `value` is `nil` or non-finite.
+    public static func compactAmountDeltaString(
+        _ value: Double?,
+        currency: String? = nil,
+        isIndex: Bool = false
+    ) -> String {
+        guard let value, value.isFinite else {
+            return "--"
+        }
+
+        let symbol = isIndex ? "" : currencySymbol(for: currency)
+        let normalizedCode = currency?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        let zeroDecimalCurrency = !isIndex && (normalizedCode == "JPY" || normalizedCode == "KRW")
+        let absValue = abs(value)
+
+        let fractionDigits: (min: Int, max: Int)
+        let zeroThreshold: Double
+        let zeroLiteral: String
+
+        if !isIndex && !zeroDecimalCurrency && absValue >= 0.00005 && absValue < 0.01 {
+            fractionDigits = (2, 4)
+            zeroThreshold = 0.00005
+            zeroLiteral = "0.00"
+        } else if zeroDecimalCurrency || absValue >= 100.0 {
+            fractionDigits = (0, 0)
+            zeroThreshold = 0.5
+            zeroLiteral = "0"
+        } else {
+            fractionDigits = (2, 2)
+            zeroThreshold = 0.005
+            zeroLiteral = "0.00"
+        }
+
+        if absValue < zeroThreshold {
+            return zeroLiteral
+        }
+
+        let sign = value >= 0 ? "+" : "-"
+        let formatted = cache.formatDecimal(
+            absValue,
+            minFractionDigits: fractionDigits.min,
+            maxFractionDigits: fractionDigits.max,
+            alwaysShowPlusSign: false
+        )
+        return "\(sign)\(symbol)\(formatted)"
+    }
+
+    /// Formats a snapshot's price change according to `ChangeDisplayFormat`.
+    public static func changeDisplayString(
+        snapshot: QuoteSnapshot,
+        isIndex: Bool = false,
+        format: ChangeDisplayFormat
+    ) -> String {
+        switch format {
+        case .percent:
+            return changePercentString(snapshot.changePercent)
+        case .amount:
+            return compactAmountDeltaString(
+                snapshot.change,
+                currency: isIndex ? nil : snapshot.currency,
+                isIndex: isIndex
+            )
+        case .both:
+            let amountText = compactAmountDeltaString(snapshot.change, currency: nil, isIndex: isIndex)
+            let percentText = changePercentString(snapshot.changePercent)
+            if amountText != "--" && percentText != "--" {
+                return "\(amountText) \(percentText)"
+            }
+            if percentText != "--" {
+                return percentText
+            }
+            return amountText
+        }
+    }
+
     /// Returns a concise Chinese label describing the active display timezone.
     public static func timezoneLabel(
         mode: TimezoneDisplayMode,
@@ -178,6 +282,23 @@ public enum MarketFormatters {
     }
 
     // MARK: - Private Helpers
+
+    private static func currencySymbol(for code: String?) -> String {
+        guard let raw = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+              !raw.isEmpty else {
+            return ""
+        }
+        switch raw {
+        case "USD": return "$"
+        case "HKD": return "HK$"
+        case "CNY", "RMB", "CNH": return "¥"
+        case "JPY": return "¥"
+        case "KRW": return "₩"
+        case "EUR": return "€"
+        case "GBP": return "£"
+        default: return ""
+        }
+    }
 
     private static func exchangeDisplayLabel(for timeZone: TimeZone) -> String {
         switch timeZone.identifier {

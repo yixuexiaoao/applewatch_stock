@@ -153,6 +153,7 @@ public final class WatchAppState: ObservableObject {
     @Published public private(set) var reminderAuthState: ReminderAuthorizationState = .notDetermined
     @Published public private(set) var statusHint: String?
     @Published public private(set) var lastCalendarRefreshMessage: String?
+    @Published public private(set) var complicationDiagnosticsText: String = "尚未检测表盘组件"
 
     public let calendarRepository: CalendarRepository
     public let quoteCacheStore: QuoteCacheStore
@@ -221,6 +222,8 @@ public final class WatchAppState: ObservableObject {
         loadCachedSnapshotsIntoMemory()
         refreshEvaluations(at: currentDate)
         startObservers()
+        reloadWidgetsIfAvailable()
+        refreshComplicationDiagnostics()
 
         diagLogger.info(category: "WatchAppState", "WatchAppState initialized offline-ready (mode=\(loadedConfig.providerMode.rawValue))")
     }
@@ -267,7 +270,11 @@ public final class WatchAppState: ObservableObject {
 
     public var relayEvaluations: [MarketEvaluation] {
         let base = evaluations.isEmpty
-            ? sessionEngine.evaluateAll(marketIds: MarketID.allCases, at: currentDate)
+            ? sessionEngine.evaluateAll(
+                marketIds: MarketID.allCases,
+                at: currentDate,
+                includeOvernight: config.usIncludeOvernight
+            )
             : evaluations
         return sessionEngine.relaySorted(base, pinnedMarket: config.pinnedMarket)
     }
@@ -350,7 +357,11 @@ public final class WatchAppState: ObservableObject {
         if let existing = evaluations.first(where: { $0.marketId == marketId }) {
             return existing
         }
-        return try? sessionEngine.evaluate(marketId: marketId, at: currentDate)
+        return try? sessionEngine.evaluate(
+            marketId: marketId,
+            at: currentDate,
+            includeOvernight: config.usIncludeOvernight
+        )
     }
 
     public func calendar(for marketId: MarketID) -> MarketCalendarFile? {
@@ -401,6 +412,7 @@ public final class WatchAppState: ObservableObject {
         case .active:
             isSceneActive = true
             refreshEvaluations(at: clock.now)
+            refreshComplicationDiagnostics()
             Task { [weak self] in
                 await self?.pollingController.refreshLowPowerStateFromSystem()
                 await self?.refreshReminderAuthState()
@@ -461,7 +473,11 @@ public final class WatchAppState: ObservableObject {
         let now = date ?? clock.now
         currentDate = now
         let targetMarkets = config.selectedMarkets.isEmpty ? MarketID.allCases : config.selectedMarkets
-        evaluations = sessionEngine.evaluateAll(marketIds: targetMarkets, at: now)
+        evaluations = sessionEngine.evaluateAll(
+            marketIds: targetMarkets,
+            at: now,
+            includeOvernight: config.usIncludeOvernight
+        )
         reconcileSnapshotFreshness(now: now)
     }
 
@@ -749,6 +765,91 @@ public final class WatchAppState: ObservableObject {
         updateConfig { $0.compactWatchLayout = compact }
     }
 
+    public func setUSIncludeOvernight(_ include: Bool) {
+        updateConfig { $0.usIncludeOvernight = include }
+    }
+
+    public func setComplicationMarket(_ marketId: MarketID) {
+        updateConfig { $0.complicationMarket = marketId }
+    }
+
+    public func setComplicationStockCount(_ count: Int) {
+        let clamped = max(0, min(2, count))
+        updateConfig { $0.complicationStockCount = clamped }
+    }
+
+    public func setComplicationStocks(_ stocks: [InstrumentID]) {
+        updateConfig { $0.complicationStocks = Array(stocks.prefix(2)) }
+    }
+
+    public func setComplicationStock(at slotIndex: Int, to instrumentID: InstrumentID) {
+        let clampedIndex = max(0, min(1, slotIndex))
+        let candidates = allKnownInstruments.map(\.id)
+        updateConfig { cfg in
+            var slots = cfg.complicationStocks
+            for fallback in candidates where slots.count < 2 {
+                if !slots.contains(fallback) {
+                    slots.append(fallback)
+                }
+            }
+            if slots.count <= clampedIndex {
+                slots.append(instrumentID)
+            } else {
+                let previous = slots[clampedIndex]
+                let otherIndex = clampedIndex == 0 ? 1 : 0
+                if slots.indices.contains(otherIndex), slots[otherIndex] == instrumentID {
+                    slots[otherIndex] = previous
+                }
+                slots[clampedIndex] = instrumentID
+            }
+            cfg.complicationStocks = Array(slots.prefix(2))
+        }
+    }
+
+    public func setComplicationChangeFormat(_ format: ChangeDisplayFormat) {
+        updateConfig { $0.complicationChangeFormat = format }
+    }
+
+    public func setComplicationShowExchangeTime(_ show: Bool) {
+        updateConfig { $0.complicationShowExchangeTime = show }
+    }
+
+    public func reloadWidgetsNow() {
+        reloadWidgetsIfAvailable()
+        refreshComplicationDiagnostics()
+        statusHint = "已请求系统刷新表盘组件"
+    }
+
+    public func refreshComplicationDiagnostics() {
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.getCurrentConfigurations { [weak self] result in
+            let summary: String
+            switch result {
+            case .success(let infos):
+                if infos.isEmpty {
+                    summary = "当前未添加到表盘（0 个活跃组件）。请在手表长按表盘滑到 M → MarketWrist 添加"
+                } else {
+                    var counts: [String: Int] = [:]
+                    for info in infos {
+                        counts[info.kind, default: 0] += 1
+                    }
+                    let details = counts.keys.sorted().map { kind in
+                        "\(Self.widgetKindDisplayName(kind))×\(counts[kind] ?? 1)"
+                    }.joined(separator: "、")
+                    summary = "已激活 \(infos.count) 个表盘组件：\(details)"
+                }
+            case .failure(let error):
+                summary = "表盘组件查询异常：\(error.localizedDescription)"
+            }
+            Task { @MainActor [weak self] in
+                self?.complicationDiagnosticsText = summary
+            }
+        }
+        #else
+        complicationDiagnosticsText = "当前环境不支持 WidgetKit"
+        #endif
+    }
+
     public func setLowDataModeAware(_ aware: Bool) {
         updateConfig { $0.lowDataModeAware = aware }
         Task { [weak self] in
@@ -924,6 +1025,8 @@ public final class WatchAppState: ObservableObject {
             "generatedAt: \(formatter.string(from: clock.now))",
             "providerMode: \(config.providerMode.rawValue)",
             "configRevision: \(config.revision)",
+            "usIncludeOvernight: \(config.usIncludeOvernight)",
+            "complicationDiagnostics: \(complicationDiagnosticsText)",
             "networkAvailable: \(isNetworkAvailable)",
             "lowDataMode: \(isLowDataMode)",
             "cacheBytes: \(quoteCacheStore.currentDiskUsageBytes())",
@@ -1051,7 +1154,20 @@ public final class WatchAppState: ObservableObject {
     private func reloadWidgetsIfAvailable() {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
+        #if os(watchOS)
+        WidgetCenter.shared.invalidateConfigurationRecommendations()
         #endif
+        #endif
+    }
+
+    private static func widgetKindDisplayName(_ kind: String) -> String {
+        switch kind {
+        case "MarketClockQuick": return "股市时钟与自选"
+        case "MarketCountdown": return "市场交易时钟"
+        case "IndexChange": return "指数与个股涨跌"
+        case "WatchlistSummary": return "全球市场与自选摘要"
+        default: return kind
+        }
     }
 
     private func fallbackMetadata(for id: InstrumentID) -> InstrumentMetadata {

@@ -117,8 +117,14 @@ public struct MarketRelayHomeView: View {
     private func marketRelayRow(_ evaluation: MarketEvaluation) -> some View {
         let isCompact = appState.config.compactWatchLayout
         let isPinned = appState.config.pinnedMarket == evaluation.marketId
+        let guidance = evaluation.phaseGuidance
         let primaryIndex = DefaultCatalog.indices(for: evaluation.marketId).first
         let primarySnapshot = primaryIndex.flatMap { appState.snapshot(for: $0.id) }
+        let localClock = MarketFormatters.exchangeLocalClockString(
+            date: appState.currentDate,
+            marketId: evaluation.marketId,
+            exchangeTimeZone: evaluation.timeZone
+        )
 
         VStack(alignment: .leading, spacing: isCompact ? 3 : 5) {
             HStack(spacing: 4) {
@@ -131,13 +137,15 @@ public struct MarketRelayHomeView: View {
                     .font(isCompact ? .subheadline.weight(.bold) : .headline)
                     .lineLimit(1)
 
+                Text(localClock)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
                 Spacer(minLength: 4)
 
-                SessionStatusBadge(
-                    status: evaluation.status,
-                    compact: true,
-                    calendarStale: evaluation.calendarStale
-                )
+                phaseBadge(evaluation: evaluation, guidance: guidance)
             }
 
             if evaluation.calendarStale {
@@ -145,9 +153,9 @@ public struct MarketRelayHomeView: View {
                     .font(.caption2)
                     .foregroundStyle(.orange)
                     .lineLimit(1)
-            } else if let target = evaluation.primaryCountdownTarget {
+            } else if let target = guidance.nextEventDate ?? evaluation.primaryCountdownTarget {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(countdownPrefix(for: evaluation))
+                    Text(guidance.nextEventLabelZh)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -170,12 +178,18 @@ public struct MarketRelayHomeView: View {
                     Spacer(minLength: 2)
 
                     Text(
-                        MarketFormatters.timeString(
-                            target,
-                            mode: appState.config.displayTimezone,
-                            exchangeTimeZone: evaluation.timeZone,
-                            includeSeconds: false
-                        )
+                        target.timeIntervalSince(appState.currentDate) > 86_400
+                            ? MarketFormatters.dateTimeShortString(
+                                target,
+                                mode: appState.config.displayTimezone,
+                                exchangeTimeZone: evaluation.timeZone
+                            )
+                            : MarketFormatters.timeString(
+                                target,
+                                mode: appState.config.displayTimezone,
+                                exchangeTimeZone: evaluation.timeZone,
+                                includeSeconds: false
+                            )
                     )
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -183,27 +197,56 @@ public struct MarketRelayHomeView: View {
                 }
             }
 
-            if !isCompact, let primaryIndex {
+            if !isCompact {
                 HStack(spacing: 4) {
-                    Text(primaryIndex.displayNameZh)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let primarySnapshot, primarySnapshot.quality != .unavailable {
-                        let trend = primarySnapshot.changePercent ?? primarySnapshot.change
-                        Text("\(MarketTheme.trendSymbol(for: trend)) \(MarketFormatters.changePercentString(primarySnapshot.changePercent))")
+                    if let primaryIndex, let primarySnapshot, primarySnapshot.quality != .unavailable {
+                        Text(primaryIndex.displayNameZh)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        let trend = appState.config.complicationChangeFormat == .amount
+                            ? (primarySnapshot.change ?? primarySnapshot.changePercent)
+                            : (primarySnapshot.changePercent ?? primarySnapshot.change)
+                        let changeStr = MarketFormatters.changeDisplayString(
+                            snapshot: primarySnapshot,
+                            isIndex: true,
+                            format: appState.config.complicationChangeFormat == .both ? .percent : appState.config.complicationChangeFormat
+                        )
+                        Text("\(MarketTheme.trendSymbol(for: trend)) \(changeStr)")
                             .font(.caption2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(MarketTheme.trendColor(for: trend, convention: appState.config.colorConvention))
                             .lineLimit(1)
                     } else if let reason = evaluation.specialReason, evaluation.earlyClose || evaluation.specialSchedule {
+                        Text(primaryIndex?.displayNameZh ?? evaluation.tradeDate)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
                         Text(reason)
                             .font(.caption2)
                             .foregroundStyle(.orange)
                             .lineLimit(1)
                     } else {
-                        Text(MarketFormatters.timezoneLabel(mode: appState.config.displayTimezone, exchangeTimeZone: evaluation.timeZone))
-                            .font(.caption2)
+                        if let secLabel = guidance.secondaryEventLabelZh, let secDate = guidance.secondaryEventDate {
+                            let secTime = MarketFormatters.timeString(
+                                secDate,
+                                mode: appState.config.displayTimezone,
+                                exchangeTimeZone: evaluation.timeZone
+                            )
+                            Text("\(secLabel) \(secTime)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if let primaryIndex {
+                            Text(primaryIndex.displayNameZh)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Text(userTimezoneClockLabel(evaluation: evaluation))
+                            .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -213,25 +256,38 @@ public struct MarketRelayHomeView: View {
         .padding(.vertical, 2)
     }
 
-    private func countdownPrefix(for evaluation: MarketEvaluation) -> String {
-        if let current = evaluation.currentSession {
-            switch current.type {
-            case .lunchBreak:
-                return "距午盘"
-            case .preMarket, .openingAuction:
-                return "距开盘"
-            case .regularAM:
-                return "距午休"
-            case .regularPM, .regular:
-                return "距收盘"
-            case .closingAuction:
-                return "竞价剩"
-            case .afterHours, .overnight:
-                return "延盘剩"
-            case .unknown:
-                return "距下节点"
-            }
+    @ViewBuilder
+    private func phaseBadge(evaluation: MarketEvaluation, guidance: PhaseGuidance) -> some View {
+        let tint: Color = evaluation.calendarStale ? .orange : MarketTheme.statusColor(for: evaluation.status)
+        let icon: String = evaluation.calendarStale
+            ? "exclamationmark.triangle.fill"
+            : MarketTheme.statusSystemImage(for: evaluation.status)
+
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.caption2)
+            Text(guidance.phaseBadgeZh)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
         }
-        return "距开盘"
+        .foregroundStyle(tint)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(tint.opacity(0.16), in: Capsule())
+    }
+
+    private func userTimezoneClockLabel(evaluation: MarketEvaluation) -> String {
+        let mode = appState.config.displayTimezone
+        if mode == .exchange {
+            return "交易所当地"
+        }
+        let tzName = MarketFormatters.timezoneLabel(mode: mode, exchangeTimeZone: evaluation.timeZone)
+        let clock = MarketFormatters.timeString(
+            appState.currentDate,
+            mode: mode,
+            exchangeTimeZone: evaluation.timeZone,
+            includeSeconds: false
+        )
+        return "\(tzName) \(clock)"
     }
 }

@@ -289,4 +289,213 @@ final class CalendarAndSessionEngineTests: XCTestCase {
         let tamperedData = try JSONEncoder().encode(tampered)
         XCTAssertThrowsError(try CalendarValidator.validate(data: tamperedData))
     }
+
+    // MARK: - v1.1.0 US Overnight Sessions, PhaseGuidance & Config Migration
+
+    func testUSOvernightSundayOpenAndFourPhaseSeamlessTransitions() throws {
+        // Sunday 2026-12-06 20:00 EST starts Monday 2026-12-07 overnight session
+        let sundayOvernightStart = try isoDate("2026-12-06T20:00:00-05:00")
+        let sunEval = try engine.evaluate(marketId: .xnas, at: sundayOvernightStart, includeOvernight: true)
+        XCTAssertTrue(sunEval.includeOvernight)
+        XCTAssertEqual(sunEval.status, .overnight)
+        XCTAssertEqual(sunEval.tradeDate, "2026-12-07")
+        XCTAssertEqual(sunEval.currentPhaseEnd, try isoDate("2026-12-07T04:00:00-05:00"))
+        XCTAssertEqual(sunEval.nextRegularOpen, try isoDate("2026-12-07T09:30:00-05:00"))
+        XCTAssertEqual(sunEval.phaseGuidance.phaseBadgeZh, "夜盘")
+        XCTAssertEqual(sunEval.phaseGuidance.nextEventLabelZh, "距早盘")
+        XCTAssertEqual(sunEval.phaseGuidance.nextEventDate, try isoDate("2026-12-07T04:00:00-05:00"))
+        XCTAssertEqual(sunEval.phaseGuidance.secondaryEventLabelZh, "正盘")
+        XCTAssertEqual(sunEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T09:30:00-05:00"))
+
+        // Legacy default includeOvernight == false remains closed on Sunday night
+        let sunDefaultEval = try engine.evaluate(marketId: .xnas, at: sundayOvernightStart)
+        XCTAssertFalse(sunDefaultEval.includeOvernight)
+        XCTAssertEqual(sunDefaultEval.status, .closedWeekend)
+
+        // Post-midnight Monday 01:00 EST belongs to Monday's 4-segment daySessions
+        let monPostMidnight = try isoDate("2026-12-07T01:00:00-05:00")
+        let midnightEval = try engine.evaluate(marketId: .xnas, at: monPostMidnight, includeOvernight: true)
+        XCTAssertEqual(midnightEval.status, .overnight)
+        XCTAssertEqual(midnightEval.tradeDate, "2026-12-07")
+        XCTAssertEqual(midnightEval.daySessions.map(\.type), [.overnight, .preMarket, .regular, .afterHours])
+
+        // Monday 05:00 EST -> Pre-Market
+        let monPreMarket = try isoDate("2026-12-07T05:00:00-05:00")
+        let preEval = try engine.evaluate(marketId: .xnas, at: monPreMarket, includeOvernight: true)
+        XCTAssertEqual(preEval.status, .preMarket)
+        XCTAssertEqual(preEval.phaseGuidance.phaseBadgeZh, "早盘")
+        XCTAssertEqual(preEval.phaseGuidance.nextEventLabelZh, "距开盘")
+        XCTAssertEqual(preEval.phaseGuidance.nextEventDate, try isoDate("2026-12-07T09:30:00-05:00"))
+        XCTAssertEqual(preEval.phaseGuidance.secondaryEventLabelZh, "收盘")
+        XCTAssertEqual(preEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T16:00:00-05:00"))
+
+        // Monday 09:30 EST -> Regular
+        let monRegular = try isoDate("2026-12-07T09:30:00-05:00")
+        let regEval = try engine.evaluate(marketId: .xnas, at: monRegular, includeOvernight: true)
+        XCTAssertEqual(regEval.status, .regular)
+        XCTAssertEqual(regEval.phaseGuidance.phaseBadgeZh, "盘中")
+        XCTAssertEqual(regEval.phaseGuidance.nextEventLabelZh, "距收盘")
+        XCTAssertEqual(regEval.phaseGuidance.nextEventDate, try isoDate("2026-12-07T16:00:00-05:00"))
+        XCTAssertEqual(regEval.phaseGuidance.secondaryEventLabelZh, "盘后")
+        XCTAssertEqual(regEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T16:00:00-05:00"))
+
+        // Monday 16:30 EST -> After-Hours pointing next to Tuesday overnight at 20:00 EST
+        let monAfterHours = try isoDate("2026-12-07T16:30:00-05:00")
+        let ahEval = try engine.evaluate(marketId: .xnas, at: monAfterHours, includeOvernight: true)
+        XCTAssertEqual(ahEval.status, .afterHours)
+        XCTAssertEqual(ahEval.nextSession?.type, .overnight)
+        XCTAssertEqual(ahEval.phaseGuidance.phaseBadgeZh, "盘后")
+        XCTAssertEqual(ahEval.phaseGuidance.nextEventLabelZh, "距夜盘")
+        XCTAssertEqual(ahEval.phaseGuidance.nextEventDate, try isoDate("2026-12-07T20:00:00-05:00"))
+        XCTAssertEqual(ahEval.phaseGuidance.secondaryEventLabelZh, "盘后结束")
+        XCTAssertEqual(ahEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T20:00:00-05:00"))
+
+        // Monday 20:00 EST -> Seamless transition into Tuesday overnight
+        let monEveningOvernight = try isoDate("2026-12-07T20:00:00-05:00")
+        let tueOvernightEval = try engine.evaluate(marketId: .xnas, at: monEveningOvernight, includeOvernight: true)
+        XCTAssertEqual(tueOvernightEval.status, .overnight)
+        XCTAssertEqual(tueOvernightEval.tradeDate, "2026-12-08")
+        XCTAssertEqual(tueOvernightEval.phaseGuidance.phaseBadgeZh, "夜盘")
+        XCTAssertEqual(tueOvernightEval.phaseGuidance.nextEventLabelZh, "距早盘")
+
+        // Timeline boundaries with overnight remain strictly monotonic
+        let overnightBoundaries = engine.timelineBoundaryDates(for: .xnas, from: sundayOvernightStart, limit: 10, includeOvernight: true)
+        XCTAssertGreaterThan(overnightBoundaries.count, 5)
+        for i in 1..<overnightBoundaries.count {
+            XCTAssertGreaterThan(overnightBoundaries[i], overnightBoundaries[i - 1])
+        }
+    }
+
+    func testUSWeekendAndHolidaySkipAvoidsSpuriousOvernightSession() throws {
+        // Friday 2026-12-11 20:05 EST: closed for weekend, next event jumps to Sunday 2026-12-13 20:00 EST overnight
+        let fridayNight = try isoDate("2026-12-11T20:05:00-05:00")
+        let friClosed = try engine.evaluate(marketId: .xnas, at: fridayNight, includeOvernight: true)
+        XCTAssertEqual(friClosed.status, .closed)
+        XCTAssertEqual(friClosed.nextSession?.type, .overnight)
+        XCTAssertEqual(friClosed.nextSession?.start, try isoDate("2026-12-13T20:00:00-05:00"))
+        XCTAssertEqual(friClosed.nextRegularOpen, try isoDate("2026-12-14T09:30:00-05:00"))
+        XCTAssertEqual(friClosed.phaseGuidance.phaseBadgeZh, "已闭市")
+        XCTAssertEqual(friClosed.phaseGuidance.nextEventLabelZh, "距夜盘")
+        XCTAssertEqual(friClosed.phaseGuidance.nextEventDate, try isoDate("2026-12-13T20:00:00-05:00"))
+
+        // Memorial Day Monday 2026-05-25 is a holiday: Sunday night 21:00 EDT must NOT start a fake overnight session
+        let sunBeforeMemorialDay = try isoDate("2026-05-24T21:00:00-04:00")
+        let sunHolidayWait = try engine.evaluate(marketId: .xnas, at: sunBeforeMemorialDay, includeOvernight: true)
+        XCTAssertEqual(sunHolidayWait.status, .closedWeekend)
+        XCTAssertEqual(sunHolidayWait.nextSession?.type, .overnight)
+        XCTAssertEqual(sunHolidayWait.nextSession?.tradeDate, "2026-05-26")
+        XCTAssertEqual(sunHolidayWait.nextSession?.start, try isoDate("2026-05-25T20:00:00-04:00"))
+        XCTAssertEqual(sunHolidayWait.nextRegularOpen, try isoDate("2026-05-26T09:30:00-04:00"))
+        XCTAssertEqual(sunHolidayWait.phaseGuidance.phaseBadgeZh, "周末休市")
+        XCTAssertEqual(sunHolidayWait.phaseGuidance.nextEventLabelZh, "距夜盘")
+        XCTAssertEqual(sunHolidayWait.phaseGuidance.nextEventDate, try isoDate("2026-05-25T20:00:00-04:00"))
+
+        // On Memorial Day Monday 20:00 EDT, Tuesday's overnight session opens normally
+        let monHolidayEvening = try isoDate("2026-05-25T20:00:00-04:00")
+        let tueOvernight = try engine.evaluate(marketId: .xnas, at: monHolidayEvening, includeOvernight: true)
+        XCTAssertEqual(tueOvernight.status, .overnight)
+        XCTAssertEqual(tueOvernight.tradeDate, "2026-05-26")
+        XCTAssertEqual(tueOvernight.phaseGuidance.phaseBadgeZh, "夜盘")
+
+        // US DST transition day check: Sunday 2026-03-08 20:00 EDT -> Monday 2026-03-09 04:00 EDT
+        let dstSpringNight = try isoDate("2026-03-08T20:00:00-04:00")
+        let dstEval = try engine.evaluate(marketId: .xnas, at: dstSpringNight, includeOvernight: true)
+        XCTAssertEqual(dstEval.status, .overnight)
+        XCTAssertEqual(dstEval.tradeDate, "2026-03-09")
+        XCTAssertEqual(dstEval.currentPhaseEnd, try isoDate("2026-03-09T04:00:00-04:00"))
+    }
+
+    func testNonUSAndStalePhaseGuidanceAndLightweightRepository() throws {
+        // Lightweight singleton loads all 5 markets cleanly
+        for market in MarketID.allCases {
+            let cal = try CalendarRepository.sharedLightweight.calendar(for: market)
+            XCTAssertEqual(cal.marketId, market)
+        }
+
+        // A-share opening auction & lunch break guidance
+        let xshgAuction = try engine.evaluate(marketId: .xshg, at: try isoDate("2026-12-07T09:20:00+08:00"))
+        XCTAssertEqual(xshgAuction.phaseGuidance.phaseBadgeZh, "竞价")
+        XCTAssertEqual(xshgAuction.phaseGuidance.nextEventLabelZh, "距开盘")
+
+        let xshgLunch = try engine.evaluate(marketId: .xshg, at: try isoDate("2026-12-07T12:00:00+08:00"))
+        XCTAssertEqual(xshgLunch.phaseGuidance.phaseBadgeZh, "午休")
+        XCTAssertEqual(xshgLunch.phaseGuidance.nextEventLabelZh, "距午盘")
+
+        // HKEX regularPM -> closingAuction -> randomClose guidance
+        let xhkgPM = try engine.evaluate(marketId: .xhkg, at: try isoDate("2026-12-07T14:00:00+08:00"))
+        XCTAssertEqual(xhkgPM.phaseGuidance.phaseBadgeZh, "午盘")
+        XCTAssertEqual(xhkgPM.phaseGuidance.nextEventLabelZh, "距竞价")
+
+        let xhkgCAS = try engine.evaluate(marketId: .xhkg, at: try isoDate("2026-12-07T16:05:00+08:00"))
+        XCTAssertEqual(xhkgCAS.phaseGuidance.phaseBadgeZh, "收盘竞价")
+        XCTAssertEqual(xhkgCAS.phaseGuidance.nextEventLabelZh, "随机收市")
+
+        // KRX closed weekend guidance -> "距开盘"
+        let xkrxWeekend = try engine.evaluate(marketId: .xkrx, at: try isoDate("2026-12-06T12:00:00+09:00"))
+        XCTAssertEqual(xkrxWeekend.phaseGuidance.phaseBadgeZh, "周末休市")
+        XCTAssertEqual(xkrxWeekend.phaseGuidance.nextEventLabelZh, "距开盘")
+
+        // Stale calendar guidance
+        let stale = try engine.evaluate(marketId: .xnas, at: try isoDate("2028-02-01T10:00:00-05:00"))
+        XCTAssertEqual(stale.phaseGuidance.phaseBadgeZh, "待更新")
+        XCTAssertEqual(stale.phaseGuidance.nextEventLabelZh, "请更新日历")
+        XCTAssertNil(stale.phaseGuidance.nextEventDate)
+    }
+
+    func testUserConfigV100LegacyJSONMigrationToV110Fields() throws {
+        let v100JSON = """
+        {
+          "schemaVersion": 1,
+          "revision": 12,
+          "originDevice": "iPhone16",
+          "selectedMarkets": ["XNAS", "XSHG"],
+          "pinnedMarket": "XNAS",
+          "watchlist": ["XNAS:STOCK:AAPL", "XSHG:STOCK:600519"],
+          "watchlistGroups": [],
+          "indexList": ["XNAS:INDEX:SPX"],
+          "displayTimezone": "BEIJING",
+          "colorConvention": "CHINA_RED_UP",
+          "showPrice": true,
+          "showSeconds": false,
+          "compactWatchLayout": true,
+          "remindersEnabled": false,
+          "reminderRules": [],
+          "providerMode": "DEMO_PREVIEW",
+          "lowDataModeAware": true
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(UserConfig.self, from: Data(v100JSON.utf8))
+        XCTAssertEqual(decoded.revision, 12)
+        XCTAssertEqual(decoded.pinnedMarket, .xnas)
+        XCTAssertTrue(decoded.usIncludeOvernight)
+        XCTAssertEqual(decoded.complicationMarket, .xnas)
+        XCTAssertEqual(decoded.complicationStockCount, 2)
+        XCTAssertEqual(
+            decoded.complicationStocks,
+            [
+                InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
+                InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "NVDA")
+            ]
+        )
+        XCTAssertEqual(decoded.complicationChangeFormat, .percent)
+        XCTAssertTrue(decoded.complicationShowExchangeTime)
+
+        var dirty = decoded
+        dirty.complicationStockCount = 9
+        dirty.complicationStocks = [
+            InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
+            InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
+            InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "MSFT")
+        ]
+        let migrated = ConfigMerger.migrateIfNeeded(dirty)
+        XCTAssertEqual(migrated.complicationStockCount, 2)
+        XCTAssertEqual(migrated.complicationStocks.count, 2)
+
+        dirty.complicationStockCount = -3
+        XCTAssertEqual(ConfigMerger.migrateIfNeeded(dirty).complicationStockCount, 0)
+
+        let unknownFormat = try JSONDecoder().decode(ChangeDisplayFormat.self, from: Data("\"UNKNOWN_FORMAT\"".utf8))
+        XCTAssertEqual(unknownFormat, .percent)
+    }
 }

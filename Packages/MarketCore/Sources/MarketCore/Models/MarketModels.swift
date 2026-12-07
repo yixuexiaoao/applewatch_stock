@@ -517,6 +517,29 @@ public struct ResolvedSession: Codable, Sendable, Equatable, Hashable, Identifia
     }
 }
 
+/// Semantic phase badge and localized next-event countdown guidance derived from a `MarketEvaluation`.
+public struct PhaseGuidance: Sendable, Equatable, Hashable {
+    public let phaseBadgeZh: String
+    public let nextEventLabelZh: String
+    public let nextEventDate: Date?
+    public let secondaryEventLabelZh: String?
+    public let secondaryEventDate: Date?
+
+    public init(
+        phaseBadgeZh: String,
+        nextEventLabelZh: String,
+        nextEventDate: Date?,
+        secondaryEventLabelZh: String? = nil,
+        secondaryEventDate: Date? = nil
+    ) {
+        self.phaseBadgeZh = phaseBadgeZh
+        self.nextEventLabelZh = nextEventLabelZh
+        self.nextEventDate = nextEventDate
+        self.secondaryEventLabelZh = secondaryEventLabelZh
+        self.secondaryEventDate = secondaryEventDate
+    }
+}
+
 /// Full point-in-time evaluation of a market's schedule and countdown targets.
 public struct MarketEvaluation: Sendable, Equatable, Hashable {
     public let marketId: MarketID
@@ -541,6 +564,7 @@ public struct MarketEvaluation: Sendable, Equatable, Hashable {
     public let venueStatus: String
     public let phaseProgress: Double?
     public let nextHolidayOrSpecial: DailyOverride?
+    public let includeOvernight: Bool
 
     public init(
         marketId: MarketID,
@@ -564,7 +588,8 @@ public struct MarketEvaluation: Sendable, Equatable, Hashable {
         coverageEnd: String,
         venueStatus: String = "SCHEDULED",
         phaseProgress: Double?,
-        nextHolidayOrSpecial: DailyOverride?
+        nextHolidayOrSpecial: DailyOverride?,
+        includeOvernight: Bool = false
     ) {
         self.marketId = marketId
         self.displayNameZh = displayNameZh
@@ -588,6 +613,7 @@ public struct MarketEvaluation: Sendable, Equatable, Hashable {
         self.venueStatus = venueStatus
         self.phaseProgress = phaseProgress
         self.nextHolidayOrSpecial = nextHolidayOrSpecial
+        self.includeOvernight = includeOvernight
     }
 
     /// Exchange IANA TimeZone resolved from `timezoneIdentifier`.
@@ -601,5 +627,161 @@ public struct MarketEvaluation: Sendable, Equatable, Hashable {
             return currentPhaseEnd
         }
         return nextRegularOpen ?? nextSession?.start
+    }
+
+    /// Semantic Chinese phase badge and next-event countdown guidance across all five markets.
+    public var phaseGuidance: PhaseGuidance {
+        if calendarStale {
+            return PhaseGuidance(
+                phaseBadgeZh: "待更新",
+                nextEventLabelZh: "请更新日历",
+                nextEventDate: nil
+            )
+        }
+
+        if marketId == .xnas {
+            switch status {
+            case .overnight:
+                return PhaseGuidance(
+                    phaseBadgeZh: "夜盘",
+                    nextEventLabelZh: "距早盘",
+                    nextEventDate: currentPhaseEnd,
+                    secondaryEventLabelZh: "正盘",
+                    secondaryEventDate: nextRegularOpen
+                )
+            case .preMarket:
+                return PhaseGuidance(
+                    phaseBadgeZh: "早盘",
+                    nextEventLabelZh: "距开盘",
+                    nextEventDate: nextRegularOpen ?? currentPhaseEnd,
+                    secondaryEventLabelZh: "收盘",
+                    secondaryEventDate: finalRegularClose
+                )
+            case .regular:
+                return PhaseGuidance(
+                    phaseBadgeZh: "盘中",
+                    nextEventLabelZh: "距收盘",
+                    nextEventDate: currentPhaseEnd,
+                    secondaryEventLabelZh: "盘后",
+                    secondaryEventDate: nextSession?.start
+                )
+            case .afterHours:
+                if nextSession?.type == .overnight {
+                    return PhaseGuidance(
+                        phaseBadgeZh: "盘后",
+                        nextEventLabelZh: "距夜盘",
+                        nextEventDate: nextSession?.start,
+                        secondaryEventLabelZh: "盘后结束",
+                        secondaryEventDate: currentPhaseEnd
+                    )
+                }
+                return PhaseGuidance(
+                    phaseBadgeZh: "盘后",
+                    nextEventLabelZh: "距盘后结束",
+                    nextEventDate: currentPhaseEnd
+                )
+            case .closed, .closedWeekend, .closedHoliday, .closedOther:
+                let badge = status.shortTitleZh
+                if nextSession?.type == .overnight {
+                    return PhaseGuidance(
+                        phaseBadgeZh: badge,
+                        nextEventLabelZh: "距夜盘",
+                        nextEventDate: nextSession?.start,
+                        secondaryEventLabelZh: "正盘",
+                        secondaryEventDate: nextRegularOpen
+                    )
+                }
+                if nextSession?.type == .preMarket {
+                    return PhaseGuidance(
+                        phaseBadgeZh: badge,
+                        nextEventLabelZh: "距早盘",
+                        nextEventDate: nextSession?.start,
+                        secondaryEventLabelZh: "正盘",
+                        secondaryEventDate: nextRegularOpen
+                    )
+                }
+                return PhaseGuidance(
+                    phaseBadgeZh: badge,
+                    nextEventLabelZh: "距开盘",
+                    nextEventDate: nextRegularOpen ?? nextSession?.start
+                )
+            default:
+                return PhaseGuidance(
+                    phaseBadgeZh: status.shortTitleZh,
+                    nextEventLabelZh: "距开盘",
+                    nextEventDate: primaryCountdownTarget
+                )
+            }
+        }
+
+        switch status {
+        case .openingAuction:
+            return PhaseGuidance(
+                phaseBadgeZh: "竞价",
+                nextEventLabelZh: "距开盘",
+                nextEventDate: nextRegularOpen ?? currentPhaseEnd
+            )
+        case .preMarket:
+            return PhaseGuidance(
+                phaseBadgeZh: "盘前",
+                nextEventLabelZh: "距开盘",
+                nextEventDate: nextRegularOpen ?? currentPhaseEnd
+            )
+        case .regularAM:
+            let hasLunchBreak = daySessions.contains { $0.type == .lunchBreak }
+            return PhaseGuidance(
+                phaseBadgeZh: "早盘",
+                nextEventLabelZh: hasLunchBreak ? "距午休" : "距收盘",
+                nextEventDate: currentPhaseEnd
+            )
+        case .lunchBreak:
+            return PhaseGuidance(
+                phaseBadgeZh: "午休",
+                nextEventLabelZh: "距午盘",
+                nextEventDate: nextRegularOpen ?? currentPhaseEnd
+            )
+        case .regularPM:
+            let hasClosingAuction = nextSession?.type == .closingAuction
+            return PhaseGuidance(
+                phaseBadgeZh: "午盘",
+                nextEventLabelZh: hasClosingAuction ? "距竞价" : "距收盘",
+                nextEventDate: currentPhaseEnd
+            )
+        case .regular:
+            return PhaseGuidance(
+                phaseBadgeZh: "盘中",
+                nextEventLabelZh: "距收盘",
+                nextEventDate: currentPhaseEnd
+            )
+        case .closingAuction:
+            return PhaseGuidance(
+                phaseBadgeZh: "收盘竞价",
+                nextEventLabelZh: "随机收市",
+                nextEventDate: currentPhaseEnd
+            )
+        case .closed, .closedWeekend, .closedHoliday, .closedOther:
+            let badge = status.shortTitleZh
+            if nextSession?.type == .openingAuction {
+                return PhaseGuidance(
+                    phaseBadgeZh: badge,
+                    nextEventLabelZh: "距竞价",
+                    nextEventDate: nextSession?.start,
+                    secondaryEventLabelZh: "开盘",
+                    secondaryEventDate: nextRegularOpen
+                )
+            }
+            let hasMorningAfternoon = (marketId != .xkrx)
+            return PhaseGuidance(
+                phaseBadgeZh: badge,
+                nextEventLabelZh: hasMorningAfternoon ? "距早盘" : "距开盘",
+                nextEventDate: nextRegularOpen ?? nextSession?.start
+            )
+        default:
+            return PhaseGuidance(
+                phaseBadgeZh: status.shortTitleZh,
+                nextEventLabelZh: "距开盘",
+                nextEventDate: primaryCountdownTarget
+            )
+        }
     }
 }

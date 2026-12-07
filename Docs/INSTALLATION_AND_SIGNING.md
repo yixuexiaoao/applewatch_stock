@@ -55,7 +55,7 @@ MarketWrist 工程通过 [`Config/Base.xcconfig`](../Config/Base.xcconfig) 统�
 3. 在 Xcode 顶部选择 Scheme **`MarketWrist`** 与目标真机 iPhone，点击 **Run (⌘R)**。
 4. 首次安装后，在 iPhone **设置 → 通用 → VPN 与设备管理** 中信任你的 Apple ID 开发者证书。
 5. 若 Watch App 未自动推送到手表，可在 iPhone “Watch” App 的“可用 App”中点击安装，或在 Xcode 切换 Scheme **`MarketWristWatch`** 直接向手表部署调试。
-6. 在 Apple Watch 长按表盘进入编辑，手动添加 `MarketWrist` 提供的 **市场交易时钟**、**指数与个股涨跌** 或 **全球市场与自选摘要** 复杂功能。
+6. 在 Apple Watch 长按表盘进入编辑，滑到 **M → MarketWrist** 添加 **股市时钟与自选**（推荐首位静态组件）、**市场交易时钟**、**指数与个股涨跌** 或 **全球市场与自选摘要** 复杂功能（如未立即显示，请参考第 6 节排查）。
 
 > **7 天限制提醒**：免费 Personal Team 的描述文件有效期通常为 7 天，到期前需重新使用 Xcode 编译安装或配合第 5 节 `launchd` 脚本续签。
 
@@ -141,3 +141,26 @@ MarketWrist 工程通过 [`Config/Base.xcconfig`](../Config/Base.xcconfig) 统�
    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.marketwrist.resign.plist
    rm -f ~/Library/LaunchAgents/com.marketwrist.resign.plist
    ```
+
+---
+
+## 6. Apple Watch 表盘复杂功能搜不到 MarketWrist 排查指南
+
+如果在 iPhone “Watch（手表）” App 或 Apple Watch 表盘编辑列表中找不到 **MarketWrist** 或其表盘复杂功能，请按以下顺序排查：
+
+1. **首次安装后必须先在 Apple Watch 上打开一次 MarketWrist App**
+   - watchOS 系统通常会在 Watch 宿主应用至少冷启动过一次后，才向系统注册并索引其内嵌的 WidgetKit 扩展（`PlugIns/MarketWristWatchWidgets.appex`）。
+   - 安装完成后，请先在 Apple Watch 蜂窝/列表界面找到 **MarketWrist** 图标并点击进入首页（待日历与时间轴显示正常后再切回表盘）。
+2. **直接在 Apple Watch 表盘长按编辑，滑到字母 M → MarketWrist 选择**
+   - iPhone 端“Watch（手表）” App 的表盘复杂功能列表在首次安装或重签后常有数分钟缓存同步延迟。
+   - 建议直接在 Apple Watch 屏幕上长按当前表盘 → **编辑** → 向左滑至复杂功能槽位 → 点击槽位后按字母索引滑到 **M → MarketWrist** 挑选组件。
+3. **优先选用 v1.1.0 新增的零依赖静态组件「股市时钟与自选」**
+   - 自 v1.1.0 起，MarketWrist 在组件首位新增了基于 `StaticConfiguration` 的 **「股市时钟与自选」** 组件，完整支持 **矩形（大槽位）** 与 **圆形 / 行内 / 角落** 四种表盘槽位，无需复杂 Intent 查询即可直接渲染所选市场当地时间、阶段状态、倒计时与 0–2 只股票涨跌（通过 iPhone 或 Watch 端配置实时同步）。
+   - 如需多表盘独立展示不同市场或个股，也可继续添加 **「市场交易时钟」**、**「指数与个股涨跌」** 或 **「全球市场与自选摘要」**。
+4. **WatchBridge / 免费 Apple ID 重签完整性与 App ID 配额核查**
+   - 使用 WatchBridge 或个人免费 Apple ID 重签安装时，请确认重签工具同时重签了以下三个目标，而未遗漏 `.appex` 扩展：
+     - `Payload/MarketWrist.app`
+     - `Payload/MarketWrist.app/Watch/MarketWristWatch.app`
+     - `Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex`
+   - 免费个人 Apple ID 存在 **7 天内最多注册 10 个 App ID** 的苹果限制；本工程一次完整安装会占用 **3 个** App ID（iOS 主程序 + Watch App + Widget 扩展）。若近期已安装其他自签应用导致配额用尽，`.appex` 可能无法注册新描述文件并被系统静默跳过；可待 7 天配额释放或复用同一组衍生 Bundle ID 后重新签名安装。
+   - 若此前曾用旧版本安装，建议先检查 `build/ipa-manifest.txt` 确认 `.appex/Calendars/` 五份日历与 `Widget Info.plist` 校验均显示 `[OK]`，必要时重启 Apple Watch 一次刷新 WidgetKit 守护进程索引。

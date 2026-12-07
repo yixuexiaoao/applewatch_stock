@@ -7,6 +7,7 @@ import WidgetKit
 @available(watchOS 10.0, *)
 public struct WatchlistSummaryWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     public let entry: WatchlistSummaryEntry
 
@@ -39,8 +40,9 @@ public struct WatchlistSummaryWidgetView: View {
     @ViewBuilder
     private var circularView: some View {
         if let first = entry.items.first, let snap = validSnapshot(first.snapshot) {
-            let trend = snap.changePercent ?? snap.change
+            let trend = trendValue(for: snap)
             let color = MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention)
+            let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
             VStack(spacing: 1) {
                 Text(compactSymbol(first.metadata))
                     .font(.system(size: 10, weight: .bold))
@@ -49,10 +51,10 @@ public struct WatchlistSummaryWidgetView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(color)
                     .widgetAccentable()
-                Text(MarketFormatters.changePercentString(snap.changePercent))
+                Text(MarketFormatters.changeDisplayString(snapshot: snap, isIndex: first.metadata.isIndex, format: compactFmt))
                     .font(.system(size: 11, weight: .bold).monospacedDigit())
                     .foregroundStyle(color)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.6)
                     .lineLimit(1)
             }
         } else {
@@ -75,11 +77,13 @@ public struct WatchlistSummaryWidgetView: View {
         let activeCount = entry.relayEvaluations.filter { $0.status.isTradingActive }.count
         Group {
             if let first = entry.items.first, let snap = validSnapshot(first.snapshot) {
-                let trend = snap.changePercent ?? snap.change
-                Text(MarketFormatters.changePercentString(snap.changePercent))
+                let trend = trendValue(for: snap)
+                let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
+                Text(MarketFormatters.changeDisplayString(snapshot: snap, isIndex: first.metadata.isIndex, format: compactFmt))
                     .font(.system(size: 12, weight: .bold).monospacedDigit())
                     .foregroundStyle(MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention))
                     .widgetAccentable()
+                    .minimumScaleFactor(0.65)
             } else {
                 Text("\(activeCount)开")
                     .font(.system(size: 12, weight: .bold).monospacedDigit())
@@ -89,6 +93,13 @@ public struct WatchlistSummaryWidgetView: View {
         .widgetLabel {
             if let first = entry.items.first, validSnapshot(first.snapshot) != nil {
                 Text("\(first.metadata.displayNameZh) · 交易中 \(activeCount)市")
+            } else if let lead = entry.relayEvaluations.first {
+                let localClock = MarketFormatters.exchangeLocalClockString(
+                    date: entry.date,
+                    marketId: lead.marketId,
+                    exchangeTimeZone: lead.timeZone
+                )
+                Text("\(lead.shortCode)\(lead.phaseGuidance.phaseBadgeZh) \(localClock)")
             } else {
                 Text("全球 \(activeCount)/\(entry.relayEvaluations.count) 交易中")
             }
@@ -98,11 +109,15 @@ public struct WatchlistSummaryWidgetView: View {
     @ViewBuilder
     private var inlineView: some View {
         if let first = entry.items.first, let snap = validSnapshot(first.snapshot) {
-            let trend = snap.changePercent ?? snap.change
-            let pct = MarketFormatters.changePercentString(snap.changePercent)
-            Text("\(first.metadata.displayNameZh) \(MarketTheme.trendSymbol(for: trend))\(pct)")
+            let trend = trendValue(for: snap)
+            let changeStr = MarketFormatters.changeDisplayString(
+                snapshot: snap,
+                isIndex: first.metadata.isIndex,
+                format: entry.changeFormat
+            )
+            Text("\(first.metadata.displayNameZh) \(MarketTheme.trendSymbol(for: trend))\(changeStr)")
         } else {
-            let summary = entry.relayEvaluations.prefix(2).map { "\($0.shortCode)\($0.status.shortTitleZh)" }.joined(separator: " ")
+            let summary = entry.relayEvaluations.prefix(2).map { "\($0.shortCode)\($0.phaseGuidance.phaseBadgeZh)" }.joined(separator: " ")
             Text(summary.isEmpty ? "MarketWrist 自选" : summary)
         }
     }
@@ -136,13 +151,25 @@ public struct WatchlistSummaryWidgetView: View {
                     Text(eval.shortCode)
                         .fontWeight(.bold)
                         .widgetAccentable()
-                    Text(eval.status.shortTitleZh)
+                    Text(eval.phaseGuidance.phaseBadgeZh)
                         .foregroundStyle(MarketTheme.statusColor(for: eval.status))
                 }
                 .font(.caption2)
                 .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 2)
+            if entry.showExchangeLocalTime, let lead = previewEvals.first {
+                Text(
+                    MarketFormatters.exchangeLocalClockString(
+                        date: entry.date,
+                        marketId: lead.marketId,
+                        exchangeTimeZone: lead.timeZone
+                    )
+                )
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
         }
     }
 
@@ -153,24 +180,31 @@ public struct WatchlistSummaryWidgetView: View {
             Text(item.metadata.displayNameZh)
                 .font(.caption2.weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
 
             Spacer(minLength: 2)
 
             if let snap {
-                let trend = snap.changePercent ?? snap.change
+                let trend = trendValue(for: snap)
                 let color = MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention)
-                if entry.config.showPrice {
+                let changeText = MarketFormatters.changeDisplayString(
+                    snapshot: snap,
+                    isIndex: item.metadata.isIndex,
+                    format: entry.changeFormat
+                )
+                if entry.config.showPrice && entry.changeFormat != .both {
                     Text(MarketFormatters.priceString(snap.price, isIndex: item.metadata.isIndex))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Text("\(MarketTheme.trendSymbol(for: trend)) \(MarketFormatters.changePercentString(snap.changePercent))")
+                Text("\(MarketTheme.trendSymbol(for: trend)) \(changeText)")
                     .font(.caption2.weight(.bold).monospacedDigit())
                     .foregroundStyle(color)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             } else {
-                Text("--")
+                Text(entry.config.providerMode == .clockOnly ? "纯时钟" : "--")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -196,6 +230,14 @@ public struct WatchlistSummaryWidgetView: View {
             .font(.system(size: 10))
             .foregroundStyle(.secondary)
             .lineLimit(1)
+        } else if let lead = entry.relayEvaluations.first,
+                  let target = lead.phaseGuidance.nextEventDate,
+                  !isLuminanceReduced {
+            let rem = MarketFormatters.countdownString(from: entry.date, to: target, includeSeconds: false)
+            Text("\(lead.shortCode) \(lead.phaseGuidance.nextEventLabelZh) \(rem)")
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         } else {
             Text(entry.config.providerMode == .clockOnly ? "纯时钟模式 · 离线可用" : "点击查看自选详情")
                 .font(.system(size: 10))
@@ -209,6 +251,10 @@ public struct WatchlistSummaryWidgetView: View {
             return nil
         }
         return snap
+    }
+
+    private func trendValue(for snap: QuoteSnapshot) -> Double? {
+        (entry.changeFormat == .amount) ? (snap.change ?? snap.changePercent) : (snap.changePercent ?? snap.change)
     }
 
     private func compactSymbol(_ meta: InstrumentMetadata) -> String {

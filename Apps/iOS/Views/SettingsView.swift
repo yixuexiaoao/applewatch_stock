@@ -18,6 +18,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 displayPreferencesSection
+                complicationDefaultsSection
                 marketVisibilitySection
                 dataSourceSection
                 remindersSection
@@ -74,10 +75,67 @@ struct SettingsView: View {
                 set: { appState.setCompactWatchLayout($0) }
             ))
 
+            Toggle("美股夜盘时段 (20:00–04:00 ET)", isOn: Binding(
+                get: { appState.config.usIncludeOvernight },
+                set: { appState.setUSIncludeOvernight($0) }
+            ))
+
             Toggle("低数据模式自动降低轮询频率", isOn: Binding(
                 get: { appState.config.lowDataModeAware },
                 set: { appState.setLowDataModeAware($0) }
             ))
+        }
+    }
+
+    private var complicationDefaultsSection: some View {
+        Section {
+            Picker("表盘默认市场", selection: Binding(
+                get: { appState.config.complicationMarket },
+                set: { appState.setComplicationMarket($0) }
+            )) {
+                ForEach(MarketID.allCases) { market in
+                    Text(market.displayNameZh).tag(market)
+                }
+            }
+
+            Picker("表盘涨跌默认格式", selection: Binding(
+                get: { appState.config.complicationChangeFormat },
+                set: { appState.setComplicationChangeFormat($0) }
+            )) {
+                ForEach(ChangeDisplayFormat.allCases, id: \.self) { fmt in
+                    Text(fmt.localizedTitleZh).tag(fmt)
+                }
+            }
+
+            Toggle("表盘显示市场当地时间", isOn: Binding(
+                get: { appState.config.complicationShowExchangeTime },
+                set: { appState.setComplicationShowExchangeTime($0) }
+            ))
+
+            Picker("表盘显示股票条数", selection: Binding(
+                get: { appState.config.complicationStockCount },
+                set: { appState.setComplicationStockCount($0) }
+            )) {
+                Text("0 只（仅时钟）").tag(0)
+                Text("1 只股票").tag(1)
+                Text("2 只股票").tag(2)
+            }
+
+            Button {
+                appState.selectedTab = .preview
+            } label: {
+                HStack {
+                    Label("进入表盘配置与预览实验室", systemImage: "applewatch")
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("表盘显示与复杂功能默认配置")
+        } footer: {
+            Text("修改后将自动本地保存，并通过 WatchConnectivity 或 1Panel 服务端同步至 Apple Watch 表盘组件。")
         }
     }
 

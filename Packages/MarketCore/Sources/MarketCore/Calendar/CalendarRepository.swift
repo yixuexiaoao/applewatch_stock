@@ -31,12 +31,16 @@ public enum CalendarRepositoryError: Error, Sendable, Equatable {
 }
 
 /// Loads, validates, caches, and rolls back exchange trading calendars.
-/// Cached updates take precedence over `Bundle.module` only when valid and non-regressing;
+/// Cached updates take precedence over bundled resources only when valid and non-regressing;
 /// corrupted cached files are automatically discarded with seamless rollback to bundled data.
 public final class CalendarRepository: @unchecked Sendable {
+    /// Lightweight shared repository skipping embedded SHA-256 verification on init,
+    /// intended for memory- and startup-sensitive watchOS WidgetKit timeline providers.
+    public static let sharedLightweight = CalendarRepository(verifyEmbeddedSHA256: false)
+
     private let lock = NSLock()
     private let cacheDirectory: URL
-    private let bundle: Bundle
+    private let bundle: Bundle?
     private let fileManager: FileManager
     private let urlSession: URLSession
     private let logger: DiagnosticLogger?
@@ -55,7 +59,7 @@ public final class CalendarRepository: @unchecked Sendable {
         verifyEmbeddedSHA256: Bool = true
     ) {
         self.cacheDirectory = cacheDirectory ?? SharedContainerResolver.calendarsCacheDirectory(fileManager: fileManager)
-        self.bundle = bundle ?? Bundle.module
+        self.bundle = bundle
         self.fileManager = fileManager
         self.urlSession = urlSession
         self.logger = logger
@@ -65,7 +69,7 @@ public final class CalendarRepository: @unchecked Sendable {
         reloadFromDisk()
     }
 
-    /// Reloads all five built-in markets from writable cache and `Bundle.module`.
+    /// Reloads all five built-in markets from writable cache and bundled calendar resources.
     public func reloadFromDisk() {
         var loadedCalendars: [MarketID: MarketCalendarFile] = [:]
         var loadedSources: [MarketID: CalendarSource] = [:]
@@ -248,25 +252,122 @@ public final class CalendarRepository: @unchecked Sendable {
     }
 
     private func loadBundledCalendar(for marketId: MarketID) -> MarketCalendarFile? {
-        let candidateURLs: [URL?] = [
-            bundle.url(forResource: marketId.rawValue, withExtension: "json", subdirectory: "Calendars"),
-            bundle.url(forResource: marketId.rawValue, withExtension: "json", subdirectory: "Resources/Calendars"),
-            bundle.url(forResource: marketId.rawValue, withExtension: "json")
+        // 1. Check caller-supplied bundle first without touching Bundle.module.
+        if let bundle {
+            if let cal = loadAndValidateCalendar(from: bundle, for: marketId) {
+                return cal
+            }
+            if !candidateCalendarURLs(in: bundle, for: marketId).isEmpty {
+                return nil
+            }
+        }
+
+        // 2. Check Bundle.main and the bundle containing CalendarRepository.
+        let mainBundle = Bundle.main
+        if let cal = loadAndValidateCalendar(from: mainBundle, for: marketId) {
+            return cal
+        }
+
+        let classBundle = Bundle(for: CalendarRepository.self)
+        if classBundle != mainBundle,
+           let cal = loadAndValidateCalendar(from: classBundle, for: marketId) {
+            return cal
+        }
+
+        // 3. Probe physical MarketCore_MarketCore.bundle directories on disk (including host .app for .appex).
+        for candidateBundleURL in physicalResourceBundleURLs(mainBundle: mainBundle, classBundle: classBundle) {
+            guard fileManager.fileExists(atPath: candidateBundleURL.path),
+                  let resourceBundle = Bundle(url: candidateBundleURL),
+                  let cal = loadAndValidateCalendar(
+                    from: resourceBundle,
+                    for: marketId,
+                    subdirectories: ["Calendars", "Resources/Calendars", nil]
+                  ) else {
+                continue
+            }
+            return cal
+        }
+
+        // 4. Safe SwiftPM fallback: check already-loaded bundles/frameworks before accessing Bundle.module,
+        //    which triggers fatalError if its resource bundle is absent in an .appex container.
+        #if SWIFT_PACKAGE
+        for loadedBundle in Bundle.allBundles + Bundle.allFrameworks {
+            let bundleName = loadedBundle.bundleURL.lastPathComponent
+            let baseName = loadedBundle.bundleURL.deletingPathExtension().lastPathComponent
+            let isMarketCoreBundle = bundleName == "MarketCore_MarketCore.bundle"
+                || baseName == "MarketCore_MarketCore"
+                || (loadedBundle.bundleIdentifier?.contains("MarketCore") == true)
+            guard isMarketCoreBundle else { continue }
+            if let cal = loadAndValidateCalendar(from: loadedBundle, for: marketId) {
+                return cal
+            }
+        }
+
+        if let cal = loadAndValidateCalendar(from: Bundle.module, for: marketId) {
+            return cal
+        }
+        #endif
+
+        return nil
+    }
+
+    private func candidateCalendarURLs(
+        in targetBundle: Bundle,
+        for marketId: MarketID,
+        subdirectories: [String?] = ["Calendars", "Resources/Calendars", nil]
+    ) -> [URL] {
+        subdirectories.compactMap { subdirectory in
+            if let subdirectory {
+                return targetBundle.url(forResource: marketId.rawValue, withExtension: "json", subdirectory: subdirectory)
+            }
+            return targetBundle.url(forResource: marketId.rawValue, withExtension: "json")
+        }
+    }
+
+    private func loadAndValidateCalendar(
+        from targetBundle: Bundle,
+        for marketId: MarketID,
+        subdirectories: [String?] = ["Calendars", "Resources/Calendars", nil]
+    ) -> MarketCalendarFile? {
+        for fileURL in candidateCalendarURLs(in: targetBundle, for: marketId, subdirectories: subdirectories) {
+            do {
+                let data = try Data(contentsOf: fileURL)
+                let cal = try CalendarValidator.validate(data: data, verifyEmbeddedSHA256: verifyEmbeddedSHA256)
+                if cal.marketId == marketId {
+                    return cal
+                }
+            } catch {
+                logger?.error(
+                    category: "CalendarRepository",
+                    "Bundled calendar validation failed for \(marketId.rawValue): \(error)"
+                )
+            }
+        }
+        return nil
+    }
+
+    private func physicalResourceBundleURLs(mainBundle: Bundle, classBundle: Bundle) -> [URL] {
+        let hostAppURL = mainBundle.bundleURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let baseDirs: [URL?] = [
+            mainBundle.bundleURL,
+            mainBundle.resourceURL,
+            classBundle.bundleURL,
+            classBundle.resourceURL,
+            hostAppURL,
         ]
 
-        guard let fileURL = candidateURLs.compactMap({ $0 }).first else {
-            return nil
+        var seenPaths = Set<String>()
+        var result: [URL] = []
+        for dir in baseDirs.compactMap({ $0 }) {
+            let bundleURL = dir.appendingPathComponent("MarketCore_MarketCore.bundle", isDirectory: true)
+            let normalized = bundleURL.standardizedFileURL.path
+            if seenPaths.insert(normalized).inserted {
+                result.append(bundleURL)
+            }
         }
-
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let cal = try CalendarValidator.validate(data: data, verifyEmbeddedSHA256: verifyEmbeddedSHA256)
-            guard cal.marketId == marketId else { return nil }
-            return cal
-        } catch {
-            logger?.error(category: "CalendarRepository", "Bundled calendar validation failed for \(marketId.rawValue): \(error)")
-            return nil
-        }
+        return result
     }
 
     private func loadCachedCalendar(for marketId: MarketID) -> MarketCalendarFile? {

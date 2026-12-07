@@ -72,6 +72,27 @@ for plist_file in "${IOS_APP}/Info.plist" "${WATCH_APP}/Info.plist" "${WIDGET_AP
   fi
 done
 
+for cal_mic in XSHG XHKG XNAS XTKS XKRX; do
+  cal_file="${WIDGET_APPEX}/Calendars/${cal_mic}.json"
+  if [[ ! -s "${cal_file}" ]]; then
+    echo "ERROR: Missing or empty widget calendar at ${cal_file}" >&2
+    exit 1
+  fi
+done
+
+WATCH_CALENDARS_STATUS="not bundled in Watch.app"
+watch_cal_count=0
+for cal_mic in XSHG XHKG XNAS XTKS XKRX; do
+  if [[ -s "${WATCH_APP}/Calendars/${cal_mic}.json" ]]; then
+    watch_cal_count=$((watch_cal_count + 1))
+  fi
+done
+if [[ "${watch_cal_count}" -eq 5 ]]; then
+  WATCH_CALENDARS_STATUS="5/5 present (XSHG, XHKG, XNAS, XTKS, XKRX)"
+elif [[ "${watch_cal_count}" -gt 0 ]]; then
+  WATCH_CALENDARS_STATUS="${watch_cal_count}/5 present"
+fi
+
 # 2. Validate Info.plist Bundle IDs and watchOS companion pairing with Python plistlib.
 BUNDLE_REPORT="$(
   python3 - "${IOS_APP}/Info.plist" "${WATCH_APP}/Info.plist" "${WIDGET_APPEX}/Info.plist" <<'PYEOF'
@@ -93,6 +114,7 @@ widget_id = str(widget_info.get("CFBundleIdentifier", "")).strip()
 companion_id = str(watch_info.get("WKCompanionAppBundleIdentifier", "")).strip()
 wk_app = watch_info.get("WKApplication")
 ext_point = str((widget_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier", "")).strip()
+widget_display_name = str(widget_info.get("CFBundleDisplayName", "")).strip()
 short_ver = str(ios_info.get("CFBundleShortVersionString", "")).strip()
 build_ver = str(ios_info.get("CFBundleVersion", "")).strip()
 
@@ -114,6 +136,8 @@ if not widget_id.startswith(f"{watch_id}."):
     errors.append(f"Widget Bundle ID ({widget_id!r}) is not a dotted child of Watch Bundle ID ({watch_id!r})")
 if wk_app is not True:
     errors.append(f"Watch Info.plist WKApplication must be true, got {wk_app!r}")
+if not widget_display_name or unresolved_marker in widget_display_name:
+    errors.append(f"Widget Info.plist CFBundleDisplayName invalid or empty: {widget_display_name!r}")
 if ext_point != "com.apple.widgetkit-extension":
     errors.append(f"Widget NSExtensionPointIdentifier invalid: {ext_point!r}")
 
@@ -126,6 +150,8 @@ print(f"iOS Bundle ID       : {ios_id}")
 print(f"Watch Bundle ID     : {watch_id}")
 print(f"Watch Companion ID  : {companion_id}")
 print(f"Widget Bundle ID    : {widget_id}")
+print(f"Widget Display Name : {widget_display_name}")
+print(f"Widget Ext Point    : {ext_point}")
 print(f"Marketing Version   : {short_ver} ({build_ver})")
 PYEOF
 )"
@@ -177,6 +203,11 @@ required_entries = [
     "Payload/MarketWrist.app/Watch/MarketWristWatch.app/Info.plist",
     "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/MarketWristWatchWidgets",
     "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Info.plist",
+    "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Calendars/XSHG.json",
+    "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Calendars/XHKG.json",
+    "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Calendars/XNAS.json",
+    "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Calendars/XTKS.json",
+    "Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Calendars/XKRX.json",
 ]
 
 with zipfile.ZipFile(ipa_path, "r") as zf:
@@ -186,6 +217,11 @@ with zipfile.ZipFile(ipa_path, "r") as zf:
         for m in missing:
             print(f"ERROR: Missing zip entry in IPA: {m}", file=sys.stderr)
         sys.exit(1)
+    empty_entries = [req for req in required_entries if zf.getinfo(req).file_size <= 0]
+    if empty_entries:
+        for e in empty_entries:
+            print(f"ERROR: Empty zip entry in IPA: {e}", file=sys.stderr)
+        sys.exit(1)
     file_count = len(names)
     has_cal_bundle = any("MarketCore_MarketCore.bundle" in n for n in names)
 
@@ -194,6 +230,7 @@ print(f"IPA Size            : {size_bytes} bytes ({size_mb:.2f} MB)")
 print(f"IPA SHA-256         : {sha256}")
 print(f"Zip Entry Count     : {file_count}")
 print(f"MarketCore Bundle   : {'present' if has_cal_bundle else 'embedded/static'}")
+print("Widget Calendars    : 5/5 present in .appex (XSHG, XHKG, XNAS, XTKS, XKRX)")
 PYEOF
 )"
 
@@ -206,12 +243,15 @@ GENERATED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
   echo "Status              : VERIFIED (unsigned WatchBridge-ready companion IPA)"
   echo "${ZIP_SUMMARY}"
   echo "${BUNDLE_REPORT}"
+  echo "Watch Calendars     : ${WATCH_CALENDARS_STATUS}"
   echo "${ARCH_REPORT}"
   echo ""
   echo "Verified Companion Structure:"
   echo "  [OK] Payload/MarketWrist.app/MarketWrist"
   echo "  [OK] Payload/MarketWrist.app/Watch/MarketWristWatch.app/MarketWristWatch"
   echo "  [OK] Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/MarketWristWatchWidgets"
+  echo "  [OK] Payload/MarketWrist.app/Watch/MarketWristWatch.app/PlugIns/MarketWristWatchWidgets.appex/Calendars/{XSHG,XHKG,XNAS,XTKS,XKRX}.json"
+  echo "  [OK] Widget Info.plist CFBundleDisplayName valid & NSExtensionPointIdentifier == com.apple.widgetkit-extension"
   echo "  [OK] WKCompanionAppBundleIdentifier == iOS CFBundleIdentifier"
   echo "  [OK] Bundle ID prefix hierarchy aligned across iOS / Watch / Widgets"
 } | tee "${MANIFEST_PATH}"

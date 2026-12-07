@@ -297,4 +297,117 @@ final class MarketUITests: XCTestCase {
         let timelineBar = SessionTimelineBar(evaluation: eval)
         assertBodyBuilds(timelineBar)
     }
+
+    // MARK: - v1.1.0 Exchange Clock & ChangeDisplayFormat Tests
+
+    func testExchangeLocalClockAndTimeZoneShortNames() throws {
+        let nyTZ = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let shTZ = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let hkTZ = try XCTUnwrap(TimeZone(identifier: "Asia/Hong_Kong"))
+        let jpTZ = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let krTZ = try XCTUnwrap(TimeZone(identifier: "Asia/Seoul"))
+
+        let winterInstant = try isoDate("2026-12-07T21:05:00+08:00") // 08:05 EST
+        XCTAssertEqual(MarketFormatters.marketTimeZoneShortName(for: .xnas, at: winterInstant, timeZone: nyTZ), "美东")
+        XCTAssertEqual(MarketFormatters.marketTimeZoneShortName(for: .xshg, at: winterInstant, timeZone: shTZ), "北京")
+        XCTAssertEqual(MarketFormatters.marketTimeZoneShortName(for: .xhkg, at: winterInstant, timeZone: hkTZ), "香港")
+        XCTAssertEqual(MarketFormatters.marketTimeZoneShortName(for: .xtks, at: winterInstant, timeZone: jpTZ), "东京")
+        XCTAssertEqual(MarketFormatters.marketTimeZoneShortName(for: .xkrx, at: winterInstant, timeZone: krTZ), "首尔")
+
+        XCTAssertEqual(
+            MarketFormatters.exchangeLocalClockString(date: winterInstant, marketId: .xnas, exchangeTimeZone: nyTZ),
+            "美东 08:05"
+        )
+        let summerOpen = try isoDate("2026-07-06T13:30:00Z") // 09:30 EDT
+        XCTAssertEqual(
+            MarketFormatters.exchangeLocalClockString(date: summerOpen, marketId: .xnas, exchangeTimeZone: nyTZ),
+            "美东 09:30"
+        )
+        XCTAssertEqual(
+            MarketFormatters.exchangeLocalClockString(date: winterInstant, marketId: .xshg, exchangeTimeZone: shTZ),
+            "北京 21:05"
+        )
+    }
+
+    @MainActor
+    func testCompactAmountDeltaAndChangeDisplayFormats() throws {
+        let now = try isoDate("2026-12-07T15:00:00Z")
+
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(4.40), "+4.40")
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(-2.15, currency: "USD"), "-$2.15")
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(120, isIndex: true), "+120")
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(120, currency: "USD", isIndex: true), "+120")
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(nil), "--")
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(.nan), "--")
+        XCTAssertEqual(MarketFormatters.compactAmountDeltaString(.infinity), "--")
+
+        let stockSnap = QuoteSnapshot(
+            instrumentID: InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "AAPL"),
+            displayName: "苹果",
+            price: 242.40,
+            currency: "USD",
+            previousRegularClose: 238.00,
+            change: 4.40,
+            changePercent: 1.85,
+            session: .regular,
+            sourceTimestamp: now,
+            receivedAt: now,
+            provider: "demo-preview",
+            quality: .demoPreview
+        )
+        XCTAssertEqual(
+            MarketFormatters.changeDisplayString(snapshot: stockSnap, isIndex: false, format: .percent),
+            "+1.85%"
+        )
+        XCTAssertEqual(
+            MarketFormatters.changeDisplayString(snapshot: stockSnap, isIndex: false, format: .amount),
+            "+$4.40"
+        )
+        XCTAssertEqual(
+            MarketFormatters.changeDisplayString(snapshot: stockSnap, isIndex: false, format: .both),
+            "+4.40 +1.85%"
+        )
+
+        let indexSnap = QuoteSnapshot(
+            instrumentID: InstrumentID(venueMIC: "XTKS", type: .index, symbol: "N225"),
+            displayName: "日经225",
+            price: 39120.0,
+            currency: "JPY",
+            previousRegularClose: 39000.0,
+            change: 120.0,
+            changePercent: 0.31,
+            session: .regularPM,
+            sourceTimestamp: now,
+            receivedAt: now,
+            provider: "demo-preview",
+            quality: .demoPreview
+        )
+        XCTAssertEqual(
+            MarketFormatters.changeDisplayString(snapshot: indexSnap, isIndex: true, format: .amount),
+            "+120"
+        )
+        XCTAssertEqual(
+            MarketFormatters.changeDisplayString(snapshot: indexSnap, isIndex: true, format: .both),
+            "+120 +0.31%"
+        )
+
+        let amountView = PriceChangeView(
+            snapshot: stockSnap,
+            isIndex: false,
+            convention: .chinaRedUp,
+            showPrice: true,
+            compact: true,
+            changeFormat: .amount
+        )
+        let bothView = PriceChangeView(
+            snapshot: stockSnap,
+            isIndex: false,
+            convention: .internationalGreenUp,
+            showPrice: false,
+            compact: false,
+            changeFormat: .both
+        )
+        assertBodyBuilds(amountView)
+        assertBodyBuilds(bothView)
+    }
 }

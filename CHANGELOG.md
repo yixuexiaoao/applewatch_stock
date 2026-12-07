@@ -4,6 +4,57 @@
 
 ---
 
+## [1.1.0] - 2026-12-07
+
+### 新增
+
+- **零依赖静态表盘组件与多格式支持 (`Widgets/Watch/`)**：
+  - 在 `MarketWristWidgetsBundle` 首位新增基于 `StaticConfiguration` 的 `MarketClockQuickWidget`（`kind: "MarketClockQuick"`，名称「股市时钟与自选」），支持 `accessoryCircular`、`accessoryRectangular`、`accessoryInline`、`accessoryCorner` 四种槽位，无复杂 Intent 依赖即可立即可见。
+  - `SelectMarketIntent`、`SelectInstrumentIntent` 与 `WatchlistSummaryIntent` 升级 `ChangeFormatAppEnum`、`StockCountAppEnum`、市场当地时间及股票 1/2 配置；表盘视图全面接入 `phaseGuidance`、交易所当地时间与 0–2 只股票涨跌幅/涨跌额/双显示切换。
+- **美股夜盘全天四段引擎与语义指引 (`Packages/MarketCore/`, `Packages/MarketUI/`)**：
+  - `SessionEngine` 支持 `includeOvernight: Bool`，为美股生成 `20:00–04:00 ET` 夜盘时段（含周日 20:00 ET 开盘、跨午夜归属及节假日跳过）；`MarketEvaluation` 新增 `phaseGuidance: PhaseGuidance`（提供 `夜盘`/`早盘`/`盘中`/`盘后`/`午休` 与 `距早盘`/`距开盘`/`距夜盘`/`距收盘` 等语义倒计时指引）。
+  - `UserConfig` 新增 `usIncludeOvernight`、`complicationMarket`、`complicationStockCount`、`complicationStocks`、`complicationChangeFormat`、`complicationShowExchangeTime`，保持 v1.0.0 旧配置 100% 向后兼容迁移。
+  - `MarketFormatters` 新增 `exchangeLocalClockString`、`marketTimeZoneShortName`、`compactAmountDeltaString`、`changeDisplayString`；`PriceChangeView` 新增 `changeFormat: ChangeDisplayFormat = .percent`。
+- **iOS Companion 与 Watch 端配置联动 (`Apps/iOS/`, `Apps/Watch/`)**：
+  - `CompanionAppState` 接入 `usIncludeOvernight` 评估并新增表盘配置修改与 `WatchConnectivity`/Mode B 同步方法。
+  - `MarketsOverviewView` 卡片展示交易所当地时间、`phaseBadgeZh` 与 `nextEventLabelZh` 倒计时，详情页中美股完整列出夜盘 / 早盘（盘前） / 正盘 / 盘后四段时段。
+  - `ComplicationPreviewView` 升级为交互式表盘配置与预览实验室，支持切换目标市场、美股夜盘及真实阶段模拟、当地时间开关、0/1/2 只股票选择、涨跌格式及一键「保存到手表表盘配置并同步」。
+  - `SettingsView` 与 `WatchSettingsView` 新增美股夜盘开关及表盘默认配置入口；Watch 端新增 `WidgetCenter` 刷新与已启用复杂功能状态诊断。
+- **表盘排查文档**：
+  - [`Docs/INSTALLATION_AND_SIGNING.md`](Docs/INSTALLATION_AND_SIGNING.md) 新增第 6 节「Apple Watch 表盘复杂功能搜不到 MarketWrist 排查指南」。
+
+### 修复
+
+- **彻底解决 `.appex` 找不到 `Bundle.module` 崩溃与框架缺失**：
+  - [`project.yml`](project.yml) 为 `MarketWristWatch` 与 `MarketWristWatchWidgets` 目标显式打包 `Resources/Calendars`（`type: folder`, `buildPhase: resources`），为 `MarketWristWatchWidgets` 设置 `APPLICATION_EXTENSION_API_ONLY: YES` 并显式链接 `AppIntents.framework`。
+  - `CalendarRepository` 新增 `sharedLightweight` 单例，并重构 `loadBundledCalendar(for:)` 安全查找链（优先从 `Bundle.main`、类所在 Bundle 及物理存在的 `MarketCore_MarketCore.bundle` 加载），避免 `.appex` 内访问 `Bundle.module` 引发 `fatalError`。
+- **消除 Widget 占位回调磁盘 I/O 风险**：
+  - 4 个 Timeline Provider 的 `placeholder(in:)` 全部改由纯内存 `WidgetPlaceholderFactory` 构造，不再访问磁盘、日历文件或缓存存储。
+- **动态 App Group 与组件显示名称对齐**：
+  - `SharedContainerResolver` 改为从 `Info.plist` 的 `MWAppGroupID` 动态解析 App Group ID（未配置时返回空串避免控制台容器报错噪声）；iOS / Watch / Widget 三端 `Info.plist` 统一补充 `MWAppGroupID = $(MW_APP_GROUP_ID)`。
+  - `Widgets/Watch/Info.plist` 的 `CFBundleDisplayName` 调整为 `MarketWrist`；`VERSION` 升至 `1.1.0`，[`Config/Base.xcconfig`](Config/Base.xcconfig) 升至 `MW_MARKETING_VERSION = 1.1.0`、`MW_BUILD_NUMBER = 2`。
+
+### 优化
+
+- **IPA 打包门禁与静态核查升级**：
+  - [`Scripts/package_unsigned_ipa.sh`](Scripts/package_unsigned_ipa.sh) 新增检查 `.appex/Calendars/` 下 5 份日历物理存在、`Widget Info.plist` 含有效 `CFBundleDisplayName` 与 `NSExtensionPointIdentifier == com.apple.widgetkit-extension`，并将状态输出至 `build/ipa-manifest.txt`（保持 macOS Bash 3.2 兼容）。
+  - [`Scripts/verify_swift_static.py`](Scripts/verify_swift_static.py) 同步校验 `PhaseGuidance`、`ChangeDisplayFormat`、`MarketClockQuickWidget`、`placeholder(in:)` 纯内存约束、`VERSION`/`Base.xcconfig`/`project.yml`/`Info.plist` 对齐情况。
+
+### 验证
+
+> 以下验证均在本机 Windows 环境实际执行并观察到完整通过输出：
+
+- **Swift 与工程静态交叉校验**：`python Scripts/verify_swift_static.py` 退出码 0（全部 52 个 `.swift` 文件词法与括号平衡通过，0 处禁止导入或 `.timer`，`MarketCore=75` / `MarketUI=7` 公开类型与 `51` 处跨模块引用一致，0 处敏感信息泄露，`VERSION` / `Base.xcconfig` / `project.yml` / Plist / AppIcon 完全对齐）。
+- **日历严格校验与 Python 测试套件**：`.venv\Scripts\python.exe Scripts/validate_calendars.py --require-tzdata` 退出码 0；`.venv\Scripts\python.exe -m pytest Tests/Python Server/tests -v` 共 **26 passed**。
+- **IPA 打包脚本语法与模拟归档验证**：Git Bash `bash -n Scripts/package_unsigned_ipa.sh` 退出码 0（0 处 CRLF，无 Bash 3.2 `$(` heredoc 冲突）；基于临时模拟 `.xcarchive`（以 Python shim 替代 `zip`）实测正向打包及缺失 `.appex` 日历 / 空 `CFBundleDisplayName` 负向拦截均符合预期。
+
+### 待 CI 与真机实测项
+
+- **GitHub Actions macOS Runner**：`swift test --package-path Packages/MarketCore`、`swift test --package-path Packages/MarketUI`、`xcodegen generate`、Xcode 16 iOS/watchOS 模拟器编译、真机无签 `xcodebuild archive` 及原生 `Scripts/package_unsigned_ipa.sh` 产出验证。
+- **Apple Watch 真机联调**：WatchBridge / Xcode Personal Team 重签安装后冷启动 Watch App、长按表盘添加 `股市时钟与自选` 复杂功能、美股夜盘四段与涨跌格式同步实测。
+
+---
+
 ## [1.0.0] - 2026-12-07
 
 ### 新增

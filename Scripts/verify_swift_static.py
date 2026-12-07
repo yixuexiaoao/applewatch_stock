@@ -58,6 +58,8 @@ EXPECTED_MARKETCORE_TYPES = {
     "SystemClock",
     "FixedClock",
     "SessionEngine",
+    "PhaseGuidance",
+    "ChangeDisplayFormat",
     "QuoteSanitizer",
     "QuoteCacheStore",
     "QuoteProvider",
@@ -499,7 +501,73 @@ def check_swift_files(repo_root: Path) -> tuple[list[str], dict[str, Any]]:
     if stats["widget_views"] < 3:
         errors.append(f"Expected >= 3 widget view files under Widgets/Watch/Views/, found {stats['widget_views']}")
 
+    errors.extend(_check_watch_widget_v1_1_rules(repo_root))
+
     return errors, stats
+
+
+def _extract_brace_block(code: str, open_brace_idx: int) -> str:
+    """Extracts a balanced `{ ... }` block starting at `open_brace_idx`."""
+    depth = 0
+    for idx in range(open_brace_idx, len(code)):
+        ch = code[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return code[open_brace_idx : idx + 1]
+    return code[open_brace_idx:]
+
+
+def _check_watch_widget_v1_1_rules(repo_root: Path) -> list[str]:
+    """Validates v1.1.0 WidgetKit bundle, MarketClockQuickWidget, and placeholder safety rules."""
+    errors: list[str] = []
+    widgets_dir = repo_root / "Widgets" / "Watch"
+    if not widgets_dir.is_dir():
+        return ["Missing Widgets/Watch directory"]
+
+    widget_files = sorted(widgets_dir.rglob("*.swift"))
+    code_by_rel: dict[str, str] = {}
+    for wf in widget_files:
+        rel = wf.relative_to(repo_root).as_posix()
+        lex = lex_and_check_swift(wf.read_text(encoding="utf-8"), rel)
+        code_by_rel[rel] = lex.code_only
+
+    combined_widget_code = "\n".join(code_by_rel.values())
+    if "Bundle.module" in combined_widget_code:
+        errors.append("Widgets/Watch must never access `Bundle.module` directly (.appex crash risk)")
+
+    bundle_code = code_by_rel.get("Widgets/Watch/MarketWristWidgetsBundle.swift", "")
+    if not bundle_code:
+        errors.append("Missing Widgets/Watch/MarketWristWidgetsBundle.swift")
+    else:
+        for required_token in (
+            "MarketClockQuickWidget",
+            "StaticConfiguration",
+            "MarketClockQuickProvider",
+        ):
+            if required_token not in combined_widget_code:
+                errors.append(f"Widgets/Watch missing required v1.1.0 symbol `{required_token}`")
+        if "MarketClockQuickWidget()" not in bundle_code:
+            errors.append("Widgets/Watch/MarketWristWidgetsBundle.swift must register `MarketClockQuickWidget()`")
+
+    provider_files = {rel: code for rel, code in code_by_rel.items() if rel.startswith("Widgets/Watch/Providers/")}
+    combined_provider_code = "\n".join(provider_files.values())
+    if "CalendarRepository.sharedLightweight" not in combined_provider_code:
+        errors.append("Widgets/Watch/Providers must reuse `CalendarRepository.sharedLightweight`")
+
+    placeholder_re = re.compile(r"\bfunc\s+placeholder\s*\([^)]*\)\s*->[^{]*\{")
+    for rel, code in provider_files.items():
+        for match in placeholder_re.finditer(code):
+            block = _extract_brace_block(code, match.end() - 1)
+            for forbidden in ("CalendarRepository", "QuoteCacheStore", "WidgetDataLoader"):
+                if forbidden in block:
+                    errors.append(
+                        f"{rel}: `placeholder(in:)` must be pure in-memory and must not reference `{forbidden}`"
+                    )
+
+    return errors
 
 
 def check_public_api_cross_reference(repo_root: Path) -> tuple[list[str], dict[str, int]]:
@@ -565,13 +633,18 @@ def check_public_api_cross_reference(repo_root: Path) -> tuple[list[str], dict[s
     expected_methods = [
         (core_dir, "ConfigMerger", "merge("),
         (core_dir, "CalendarRepository", "refreshCalendar("),
+        (core_dir, "CalendarRepository", "sharedLightweight"),
         (core_dir, "SessionEngine", "relaySorted("),
+        (core_dir, "SessionEngine", "includeOvernight"),
+        (core_dir, "MarketEvaluation", "phaseGuidance"),
         (core_dir, "QuoteProviderFactory", "makeProvider("),
         (core_dir, "DeepLinkRoute", "parse("),
         (core_dir, "DiagnosticLogger", "exportSanitizedText("),
         (core_dir, "MarketReminderScheduler", "syncReminders("),
         (ui_dir, "MarketTheme", "trendColor("),
         (ui_dir, "MarketFormatters", "countdownString("),
+        (ui_dir, "MarketFormatters", "exchangeLocalClockString("),
+        (ui_dir, "MarketFormatters", "changeDisplayString("),
         (ui_dir, "SafeCountdownText", "init("),
     ]
     package_texts: dict[Path, str] = {}
@@ -652,22 +725,27 @@ def _read_png_header(png_path: Path) -> tuple[int, int, int, int] | None:
 def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
     errors: list[str] = []
 
+    version_path = repo_root / "VERSION"
     xcconfig_path = repo_root / "Config" / "Base.xcconfig"
     template_path = repo_root / "Config" / "LocalSigning.xcconfig.template"
     project_yml_path = repo_root / "project.yml"
 
-    for req_file in (xcconfig_path, template_path, project_yml_path):
+    for req_file in (version_path, xcconfig_path, template_path, project_yml_path):
         if not req_file.is_file():
             errors.append(f"Missing required build config file: {req_file.relative_to(repo_root).as_posix()}")
 
     if errors:
         return errors
 
+    version_str = version_path.read_text(encoding="utf-8").strip()
+    if version_str != "1.1.0":
+        errors.append(f"VERSION must be '1.1.0', got {version_str!r}")
+
     xcconfig_text = xcconfig_path.read_text(encoding="utf-8")
     for expected_line in (
         "MW_BUNDLE_ID_PREFIX = com.marketwrist",
-        "MW_MARKETING_VERSION = 1.0.0",
-        "MW_BUILD_NUMBER = 1",
+        f"MW_MARKETING_VERSION = {version_str}",
+        "MW_BUILD_NUMBER = 2",
         '#include? "LocalSigning.xcconfig"',
     ):
         if expected_line not in xcconfig_text:
@@ -743,11 +821,40 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
             )
 
         # Verify source paths exist
-        for src in t_cfg.get("sources") or []:
+        sources = t_cfg.get("sources") or []
+        for src in sources:
             src_rel = src["path"] if isinstance(src, dict) else str(src)
             src_abs = repo_root / src_rel
             if not src_abs.exists():
                 errors.append(f"Target {target_name} source path does not exist: {src_rel}")
+
+        if target_name in ("MarketWristWatch", "MarketWristWatchWidgets"):
+            has_calendar_folder = any(
+                isinstance(src, dict)
+                and src.get("path") == "Resources/Calendars"
+                and src.get("type") == "folder"
+                and src.get("buildPhase") == "resources"
+                for src in sources
+            )
+            if not has_calendar_folder:
+                errors.append(
+                    f"Target {target_name} sources must embed `Resources/Calendars` "
+                    "(type: folder, buildPhase: resources)"
+                )
+
+        if target_name == "MarketWristWatchWidgets":
+            ext_api_only = base_settings.get("APPLICATION_EXTENSION_API_ONLY")
+            if ext_api_only is not True and str(ext_api_only).strip().upper() != "YES":
+                errors.append(
+                    "Target MarketWristWatchWidgets settings.base must set APPLICATION_EXTENSION_API_ONLY: YES"
+                )
+            deps = t_cfg.get("dependencies") or []
+            has_app_intents_sdk = any(
+                isinstance(dep, dict) and dep.get("sdk") == "AppIntents.framework"
+                for dep in deps
+            )
+            if not has_app_intents_sdk:
+                errors.append("Target MarketWristWatchWidgets dependencies must include `sdk: AppIntents.framework`")
 
         # Verify plist and entitlements parse cleanly
         plist_abs = repo_root / spec["info_plist"]
@@ -799,6 +906,8 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
         ]
         if "marketwrist" not in ios_schemes:
             errors.append("Apps/iOS/Info.plist CFBundleURLTypes must register 'marketwrist' scheme")
+        if ios_info.get("MWAppGroupID") != "$(MW_APP_GROUP_ID)":
+            errors.append("Apps/iOS/Info.plist must include MWAppGroupID = '$(MW_APP_GROUP_ID)'")
 
     # Verify Watch Info.plist companion pairing & independent flag, and Widget extension point
     watch_plist_path = repo_root / "Apps" / "Watch" / "Info.plist"
@@ -814,6 +923,8 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
                 "Apps/Watch/Info.plist WKCompanionAppBundleIdentifier must be '$(MW_BUNDLE_ID_PREFIX).app', "
                 f"got {watch_info.get('WKCompanionAppBundleIdentifier')!r}"
             )
+        if watch_info.get("MWAppGroupID") != "$(MW_APP_GROUP_ID)":
+            errors.append("Apps/Watch/Info.plist must include MWAppGroupID = '$(MW_APP_GROUP_ID)'")
         watch_schemes = [
             s
             for item in (watch_info.get("CFBundleURLTypes") or [])
@@ -829,6 +940,11 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
         ext_id = (widget_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier")
         if ext_id != "com.apple.widgetkit-extension":
             errors.append(f"Widgets/Watch/Info.plist NSExtensionPointIdentifier invalid: {ext_id!r}")
+        widget_display_name = str(widget_info.get("CFBundleDisplayName", "")).strip()
+        if not widget_display_name or "$(" in widget_display_name:
+            errors.append(f"Widgets/Watch/Info.plist CFBundleDisplayName invalid: {widget_display_name!r}")
+        if widget_info.get("MWAppGroupID") != "$(MW_APP_GROUP_ID)":
+            errors.append("Widgets/Watch/Info.plist must include MWAppGroupID = '$(MW_APP_GROUP_ID)'")
 
     ci_yml_path = repo_root / ".github" / "workflows" / "ci.yml"
     if ci_yml_path.is_file():

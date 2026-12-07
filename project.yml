@@ -68,6 +68,9 @@ targets:
           - "*.entitlements"
           - "Resources/**"
       - path: Apps/Watch/Resources/Assets.xcassets
+      - path: Resources/Calendars
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(MW_BUNDLE_ID_PREFIX).app.watchkitapp
@@ -100,8 +103,12 @@ targets:
           - Info.plist
           - "*.entitlements"
           - "Resources/**"
+      - path: Resources/Calendars
+        type: folder
+        buildPhase: resources
     settings:
       base:
+        APPLICATION_EXTENSION_API_ONLY: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(MW_BUNDLE_ID_PREFIX).app.watchkitapp.widgets
         INFOPLIST_FILE: Widgets/Watch/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -120,6 +127,7 @@ targets:
       - package: MarketUI
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
 
 schemes:
   # Package tests (`MarketCoreTests` / `MarketUITests`) are executed via `swift test --package-path Packages/MarketCore` and `Packages/MarketUI`.

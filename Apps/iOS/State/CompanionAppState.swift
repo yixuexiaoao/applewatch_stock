@@ -230,7 +230,11 @@ public final class CompanionAppState: ObservableObject {
     // MARK: - Evaluations & Catalog Helpers
 
     public func refreshMarketEvaluations(at date: Date = Date()) {
-        let evals = sessionEngine.evaluateAll(marketIds: MarketID.allCases, at: date)
+        let evals = sessionEngine.evaluateAll(
+            marketIds: MarketID.allCases,
+            at: date,
+            includeOvernight: config.usIncludeOvernight
+        )
         var evalMap: [MarketID: MarketEvaluation] = [:]
         for eval in evals {
             evalMap[eval.marketId] = eval
@@ -275,6 +279,10 @@ public final class CompanionAppState: ObservableObject {
                 .compactMap { evaluations[$0] }
         }
         return sessionEngine.relaySorted(pool, pinnedMarket: config.pinnedMarket)
+    }
+
+    public func evaluateMarket(_ marketId: MarketID, at date: Date, includeOvernight: Bool) -> MarketEvaluation? {
+        try? sessionEngine.evaluate(marketId: marketId, at: date, includeOvernight: includeOvernight)
     }
 
     public func metadata(for id: InstrumentID) -> InstrumentMetadata {
@@ -353,6 +361,73 @@ public final class CompanionAppState: ObservableObject {
 
     public func setCompactWatchLayout(_ compact: Bool) {
         mutateConfig { $0.compactWatchLayout = compact }
+    }
+
+    public func setUSIncludeOvernight(_ include: Bool) {
+        mutateConfig { $0.usIncludeOvernight = include }
+        refreshMarketEvaluations()
+    }
+
+    public func setComplicationMarket(_ marketId: MarketID) {
+        mutateConfig { $0.complicationMarket = marketId }
+    }
+
+    public func setComplicationStockCount(_ count: Int) {
+        let clamped = max(0, min(2, count))
+        mutateConfig { $0.complicationStockCount = clamped }
+    }
+
+    public func setComplicationStocks(_ stocks: [InstrumentID]) {
+        mutateConfig { $0.complicationStocks = stocks }
+    }
+
+    public func setComplicationChangeFormat(_ format: ChangeDisplayFormat) {
+        mutateConfig { $0.complicationChangeFormat = format }
+    }
+
+    public func setComplicationShowExchangeTime(_ show: Bool) {
+        mutateConfig { $0.complicationShowExchangeTime = show }
+    }
+
+    @discardableResult
+    public func saveAndSyncComplicationPreferences(
+        marketId: MarketID,
+        includeOvernight: Bool,
+        showExchangeTime: Bool,
+        stockCount: Int,
+        stocks: [InstrumentID],
+        changeFormat: ChangeDisplayFormat,
+        colorConvention: ColorConvention? = nil
+    ) async -> String {
+        let clampedCount = max(0, min(2, stockCount))
+        mutateConfig({ cfg in
+            cfg.complicationMarket = marketId
+            cfg.usIncludeOvernight = includeOvernight
+            cfg.complicationShowExchangeTime = showExchangeTime
+            cfg.complicationStockCount = clampedCount
+            cfg.complicationStocks = stocks
+            cfg.complicationChangeFormat = changeFormat
+            if let colorConvention {
+                cfg.colorConvention = colorConvention
+            }
+        }, triggerAutoModeBSync: false)
+        refreshMarketEvaluations()
+
+        let wcPushed = watchConnectivity.sendConfig(config, userInitiated: true)
+        watchSyncStatus = watchConnectivity.status
+
+        if validServerURL() != nil && (hasServerWriteToken || hasServerReadToken) {
+            await performServerConfigSync(updateBusyFlag: true)
+            let serverStatus = lastServerConfigSyncMessage ?? "已完成服务端同步"
+            return wcPushed
+                ? "已保存 v\(config.revision)，已推送至 Watch 并同步 1Panel（\(serverStatus)）"
+                : "已保存 v\(config.revision)，\(serverStatus)"
+        }
+
+        if wcPushed {
+            return "已保存 v\(config.revision) 并推送至 Apple Watch"
+        }
+        return "已保存 v\(config.revision)（WatchConnectivity 当前不可用或未配对，已在本地生效）"
     }
 
     public func setLowDataModeAware(_ aware: Bool) {
@@ -697,8 +772,14 @@ public final class CompanionAppState: ObservableObject {
     }
 
     public func syncConfigWithServer() async {
+        await performServerConfigSync(updateBusyFlag: true)
+    }
+
+    private func performServerConfigSync(updateBusyFlag: Bool) async {
         guard let baseURL = validServerURL() else {
-            lastServerConfigSyncMessage = "请先填写合法的 1Panel 服务端 HTTPS 地址"
+            if updateBusyFlag {
+                lastServerConfigSyncMessage = "请先填写合法的 1Panel 服务端 HTTPS 地址"
+            }
             return
         }
 
@@ -706,8 +787,14 @@ public final class CompanionAppState: ObservableObject {
         let writeToken = try? secretStore.load(forKey: CredentialKind.serverWriteToken.storageKey)
         let effectiveWriteToken = (writeToken?.isEmpty == false) ? writeToken : readToken
 
-        isRunningDiagnostics = true
-        defer { isRunningDiagnostics = false }
+        if updateBusyFlag {
+            isRunningDiagnostics = true
+        }
+        defer {
+            if updateBusyFlag {
+                isRunningDiagnostics = false
+            }
+        }
 
         do {
             let result = try await serverClient.syncConfig(
@@ -730,7 +817,9 @@ public final class CompanionAppState: ObservableObject {
             logger.info(category: "ServerSync", "Config synced revision=\(result.config.revision) conflictResolved=\(result.conflictResolved)")
             refreshDiagnosticLogText()
         } catch {
-            lastServerConfigSyncMessage = "同步失败：\(error.localizedDescription)"
+            if updateBusyFlag {
+                lastServerConfigSyncMessage = "同步失败：\(error.localizedDescription)"
+            }
             logger.warning(category: "ServerSync", "Config sync failed: \(error.localizedDescription)")
             refreshDiagnosticLogText()
         }
@@ -1017,7 +1106,7 @@ public final class CompanionAppState: ObservableObject {
         evaluations.values.contains { $0.status.isTradingActive }
     }
 
-    private func mutateConfig(_ transform: (inout UserConfig) -> Void) {
+    private func mutateConfig(_ transform: (inout UserConfig) -> Void, triggerAutoModeBSync: Bool = true) {
         var next = config
         transform(&next)
         next.revision = max(1, config.revision) + 1
@@ -1029,12 +1118,31 @@ public final class CompanionAppState: ObservableObject {
         persistConfig(next)
         _ = watchConnectivity.sendConfig(next)
         watchSyncStatus = watchConnectivity.status
+
+        if triggerAutoModeBSync {
+            scheduleModeBConfigPushIfConfigured()
+        }
+    }
+
+    private func scheduleModeBConfigPushIfConfigured() {
+        guard config.providerMode == .serverBridge,
+              validServerURL() != nil,
+              (hasServerWriteToken || hasServerReadToken) else {
+            return
+        }
+        let task = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, !Task.isCancelled else { return }
+            await self.performServerConfigSync(updateBusyFlag: false)
+        }
+        teardownBag.setModeBSyncTask(task)
     }
 
     private func applyMergedConfig(_ merged: UserConfig, pushToWatch: Bool) {
         let normalized = ConfigMerger.migrateIfNeeded(merged)
         config = normalized
         persistConfig(normalized)
+        refreshMarketEvaluations()
         if pushToWatch {
             _ = watchConnectivity.sendConfig(normalized)
             watchSyncStatus = watchConnectivity.status
@@ -1112,6 +1220,7 @@ private final class TeardownBag: @unchecked Sendable {
     private let lock = NSLock()
     private var clockTickTask: Task<Void, Never>?
     private var wcStatusSyncTask: Task<Void, Never>?
+    private var modeBSyncTask: Task<Void, Never>?
     private var powerObserver: NSObjectProtocol?
 
     func setClockTickTask(_ task: Task<Void, Never>?) {
@@ -1125,6 +1234,13 @@ private final class TeardownBag: @unchecked Sendable {
         lock.lock()
         wcStatusSyncTask?.cancel()
         wcStatusSyncTask = task
+        lock.unlock()
+    }
+
+    func setModeBSyncTask(_ task: Task<Void, Never>?) {
+        lock.lock()
+        modeBSyncTask?.cancel()
+        modeBSyncTask = task
         lock.unlock()
     }
 
@@ -1143,6 +1259,8 @@ private final class TeardownBag: @unchecked Sendable {
         clockTickTask = nil
         wcStatusSyncTask?.cancel()
         wcStatusSyncTask = nil
+        modeBSyncTask?.cancel()
+        modeBSyncTask = nil
         if let existing = powerObserver {
             NotificationCenter.default.removeObserver(existing)
             powerObserver = nil
