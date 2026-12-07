@@ -1,0 +1,43 @@
+# MarketWrist Server Bridge - 1Panel Docker Compose Deployment
+# Recommended: place behind 1Panel OpenResty/Nginx HTTPS reverse proxy.
+# Before starting, create `Server/.env` from `Server/.env.example` and configure tokens.
+
+services:
+  marketwrist-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: marketwrist-server:1.0.0
+    container_name: marketwrist-server
+    restart: unless-stopped
+    ports:
+      - "${MW_BIND_HOST:-127.0.0.1}:${MW_PORT:-8080}:8080"
+    environment:
+      MW_READ_TOKEN: "${MW_READ_TOKEN:-}"
+      MW_WRITE_TOKEN: "${MW_WRITE_TOKEN:-}"
+      MW_ALLOW_UNAUTHENTICATED_DEV: "${MW_ALLOW_UNAUTHENTICATED_DEV:-false}"
+      MW_DATA_DIR: "/app/data"
+      MW_CALENDARS_DIR: "/app/calendars"
+      MW_PROVIDER_MODE: "${MW_PROVIDER_MODE:-clock_only}"
+      MW_TWELVEDATA_API_KEY: "${MW_TWELVEDATA_API_KEY:-}"
+      MW_FINNHUB_API_KEY: "${MW_FINNHUB_API_KEY:-}"
+      MW_RATE_LIMIT_PER_MIN: "${MW_RATE_LIMIT_PER_MIN:-120}"
+      MW_MAX_BATCH_SIZE: "${MW_MAX_BATCH_SIZE:-30}"
+      MW_QUOTE_CACHE_TTL_SECONDS: "${MW_QUOTE_CACHE_TTL_SECONDS:-30}"
+      MW_HTTP_TIMEOUT_SECONDS: "${MW_HTTP_TIMEOUT_SECONDS:-7.0}"
+      MW_LOG_LEVEL: "${MW_LOG_LEVEL:-INFO}"
+    volumes:
+      - ../Resources/Calendars:/app/calendars:ro
+      - ./data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

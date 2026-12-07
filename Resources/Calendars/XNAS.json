@@ -1,0 +1,292 @@
+{
+  "schemaVersion": 1,
+  "marketId": "XNAS",
+  "displayNameZh": "美股（NYSE/Nasdaq）",
+  "displayNameEn": "US Equities (NYSE / Nasdaq)",
+  "shortCode": "美股",
+  "timezone": "America/New_York",
+  "currency": "USD",
+  "calendarVersion": "2026.12.07-v1",
+  "coverageStart": "2026-01-01",
+  "coverageEnd": "2027-12-31",
+  "verifiedUntil": "2026-12-31",
+  "source": "依据 NYSE Rule 7.2 与 Nasdaq 官方公布的 2026–2027 年休市及提前收盘日历生成。",
+  "notes": "采用 America/New_York 时区自动适配美东夏令时（EDT）与冬令时（EST）。标准日包含盘前 04:00-09:30、常规 09:30-16:00、盘后 16:00-20:00；提前收盘日为盘前 04:00-09:30、常规 09:30-13:00、盘后 13:00-17:00。",
+  "defaultWeekdays": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "defaultSessions": [
+    {
+      "type": "PRE_MARKET",
+      "startLocal": "04:00",
+      "endLocal": "09:30",
+      "crossesMidnight": false
+    },
+    {
+      "type": "REGULAR",
+      "startLocal": "09:30",
+      "endLocal": "16:00",
+      "crossesMidnight": false
+    },
+    {
+      "type": "AFTER_HOURS",
+      "startLocal": "16:00",
+      "endLocal": "20:00",
+      "crossesMidnight": false
+    }
+  ],
+  "dailyOverrides": [
+    {
+      "date": "2026-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "新年",
+      "reasonEn": "New Year's Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-01-19",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "马丁·路德·金纪念日",
+      "reasonEn": "Martin Luther King Jr. Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-16",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "总统日",
+      "reasonEn": "Washington's Birthday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-04-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "耶稣受难日",
+      "reasonEn": "Good Friday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "阵亡将士纪念日",
+      "reasonEn": "Memorial Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-06-19",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "六月节",
+      "reasonEn": "Juneteenth National Independence Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-07-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "美国独立日补休",
+      "reasonEn": "Independence Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-07",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节",
+      "reasonEn": "Labor Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-11-26",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "感恩节",
+      "reasonEn": "Thanksgiving Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-11-27",
+      "kind": "EARLY_CLOSE",
+      "reasonZh": "感恩节次日提前收盘（常规盘 13:00 ET 结束）",
+      "reasonEn": "Day After Thanksgiving (Early Close 13:00 ET)",
+      "provisional": false,
+      "sessions": [
+        {
+          "type": "PRE_MARKET",
+          "startLocal": "04:00",
+          "endLocal": "09:30",
+          "crossesMidnight": false
+        },
+        {
+          "type": "REGULAR",
+          "startLocal": "09:30",
+          "endLocal": "13:00",
+          "crossesMidnight": false
+        },
+        {
+          "type": "AFTER_HOURS",
+          "startLocal": "13:00",
+          "endLocal": "17:00",
+          "crossesMidnight": false
+        }
+      ]
+    },
+    {
+      "date": "2026-12-24",
+      "kind": "EARLY_CLOSE",
+      "reasonZh": "平安夜提前收盘（常规盘 13:00 ET 结束）",
+      "reasonEn": "Christmas Eve (Early Close 13:00 ET)",
+      "provisional": false,
+      "sessions": [
+        {
+          "type": "PRE_MARKET",
+          "startLocal": "04:00",
+          "endLocal": "09:30",
+          "crossesMidnight": false
+        },
+        {
+          "type": "REGULAR",
+          "startLocal": "09:30",
+          "endLocal": "13:00",
+          "crossesMidnight": false
+        },
+        {
+          "type": "AFTER_HOURS",
+          "startLocal": "13:00",
+          "endLocal": "17:00",
+          "crossesMidnight": false
+        }
+      ]
+    },
+    {
+      "date": "2026-12-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "圣诞节",
+      "reasonEn": "Christmas Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "新年",
+      "reasonEn": "New Year's Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-18",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "马丁·路德·金纪念日",
+      "reasonEn": "Martin Luther King Jr. Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-15",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "总统日",
+      "reasonEn": "Washington's Birthday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-03-26",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "耶稣受难日",
+      "reasonEn": "Good Friday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-31",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "阵亡将士纪念日",
+      "reasonEn": "Memorial Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-06-18",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "六月节补休",
+      "reasonEn": "Juneteenth National Independence Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-07-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "美国独立日补休",
+      "reasonEn": "Independence Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-06",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节",
+      "reasonEn": "Labor Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-11-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "感恩节",
+      "reasonEn": "Thanksgiving Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-11-26",
+      "kind": "EARLY_CLOSE",
+      "reasonZh": "感恩节次日提前收盘（常规盘 13:00 ET 结束）",
+      "reasonEn": "Day After Thanksgiving (Early Close 13:00 ET)",
+      "provisional": false,
+      "sessions": [
+        {
+          "type": "PRE_MARKET",
+          "startLocal": "04:00",
+          "endLocal": "09:30",
+          "crossesMidnight": false
+        },
+        {
+          "type": "REGULAR",
+          "startLocal": "09:30",
+          "endLocal": "13:00",
+          "crossesMidnight": false
+        },
+        {
+          "type": "AFTER_HOURS",
+          "startLocal": "13:00",
+          "endLocal": "17:00",
+          "crossesMidnight": false
+        }
+      ]
+    },
+    {
+      "date": "2027-12-24",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "圣诞节补休",
+      "reasonEn": "Christmas Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    }
+  ],
+  "defaultIndices": [
+    "XNAS:INDEX:SPX",
+    "XNAS:INDEX:IXIC",
+    "XNAS:INDEX:NDX",
+    "XNYS:INDEX:DJI"
+  ],
+  "sha256": "563c733dbe235916e3005efb193351daf23307d44787b9651f6b940d6e614faa"
+}

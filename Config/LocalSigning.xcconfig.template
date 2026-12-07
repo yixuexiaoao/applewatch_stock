@@ -1,0 +1,16 @@
+// Local Signing Override Template for MarketWrist
+// Usage:
+//   1. Copy this file to `Config/LocalSigning.xcconfig` (already ignored by .gitignore),
+//      or run `bash Scripts/configure_signing.sh`.
+//   2. Replace `com.yourname.marketwrist` with a globally unique reverse-DNS prefix
+//      so your Apple ID Personal Team can register the 3 App IDs:
+//        - $(MW_BUNDLE_ID_PREFIX).app
+//        - $(MW_BUNDLE_ID_PREFIX).app.watchkitapp
+//        - $(MW_BUNDLE_ID_PREFIX).app.watchkitapp.widgets
+//   3. Fill in your 10-character Apple Team ID (Personal Team or Paid Developer Team).
+//      Never commit `Config/LocalSigning.xcconfig` to version control.
+
+MW_BUNDLE_ID_PREFIX = com.yourname.marketwrist
+MW_DEVELOPMENT_TEAM = YOUR_TEAM_ID
+// Optional (only for Paid Apple Developer Teams with App Group capability enabled):
+// MW_APP_GROUP_ID = group.com.yourname.marketwrist.shared

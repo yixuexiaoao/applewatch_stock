@@ -1,0 +1,174 @@
+name: MarketWrist CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  python-and-calendars:
+    name: Python Calendars, Static Checks & Server Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Server/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r Server/requirements.txt pytest pyyaml
+
+      - name: Verify calendar generation idempotency
+        run: |
+          python Scripts/generate_calendars.py
+          git diff --exit-code Resources/Calendars Packages/MarketCore/Sources/MarketCore/Resources/Calendars
+
+      - name: Validate exchange calendars with strict tzdata
+        run: python Scripts/validate_calendars.py --require-tzdata
+
+      - name: Run Swift & project static verification
+        run: python Scripts/verify_swift_static.py
+
+      - name: Run Python calendar and FastAPI server test suites
+        run: pytest Tests/Python Server/tests -v
+
+  swift-core-and-ui-tests:
+    name: SwiftPM MarketCore & MarketUI Tests
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Select Xcode 16 toolchain
+        run: |
+          if ls -d /Applications/Xcode_16*.app >/dev/null 2>&1; then
+            XCODE_APP="$(ls -d /Applications/Xcode_16*.app | sort -V | tail -n 1)"
+            sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+
+      - name: Test MarketCore Swift Package
+        run: swift test --package-path Packages/MarketCore
+
+      - name: Build & test MarketUI Swift Package
+        run: |
+          swift build --package-path Packages/MarketUI
+          swift test --package-path Packages/MarketUI
+
+  ios-watchos-build-and-ipa:
+    name: XcodeGen iOS/watchOS Build & Unsigned Companion IPA
+    runs-on: macos-15
+    needs:
+      - python-and-calendars
+      - swift-core-and-ui-tests
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Select Xcode 16 toolchain
+        run: |
+          if ls -d /Applications/Xcode_16*.app >/dev/null 2>&1; then
+            XCODE_APP="$(ls -d /Applications/Xcode_16*.app | sort -V | tail -n 1)"
+            sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Verify app icon assets idempotency
+        run: |
+          python3 Scripts/generate_app_icons.py
+          git diff --exit-code Apps/iOS/Resources/Assets.xcassets Apps/Watch/Resources/Assets.xcassets
+
+      - name: Generate Xcode project from project.yml
+        run: xcodegen generate
+
+      - name: Build MarketWrist (iOS Simulator)
+        run: |
+          xcodebuild \
+            -project MarketWrist.xcodeproj \
+            -scheme MarketWrist \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Build MarketWristWatch (watchOS Simulator)
+        run: |
+          xcodebuild \
+            -project MarketWrist.xcodeproj \
+            -scheme MarketWristWatch \
+            -destination 'generic/platform=watchOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Archive unsigned device build (iOS + watchOS + Widgets)
+        run: |
+          xcodebuild archive \
+            -project MarketWrist.xcodeproj \
+            -scheme MarketWrist \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/MarketWrist.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package & verify unsigned companion IPA
+        run: |
+          bash Scripts/package_unsigned_ipa.sh \
+            build/MarketWrist.xcarchive \
+            build/MarketWrist-unsigned-companion.ipa
+          cat build/ipa-manifest.txt
+
+      - name: Upload unsigned companion IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarketWrist-unsigned-companion-ipa
+          path: |
+            build/MarketWrist-unsigned-companion.ipa
+            build/ipa-manifest.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release on v* tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            build/MarketWrist-unsigned-companion.ipa
+            build/ipa-manifest.txt

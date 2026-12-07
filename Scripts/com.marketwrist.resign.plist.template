@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS launchd Agent Template for MarketWrist 7-Day Auto-Resign Check.
+  Installation:
+    1. Replace __REPO_ROOT__ with the absolute path to your MarketWrist clone
+       and __HOME__ with your macOS home directory (e.g. /Users/alice).
+    2. Copy to ~/Library/LaunchAgents/com.marketwrist.resign.plist
+    3. Load with:
+         launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.marketwrist.resign.plist
+    4. Unload with:
+         launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.marketwrist.resign.plist
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.marketwrist.resign</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>__REPO_ROOT__/Scripts/mac_auto_resign.sh</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__REPO_ROOT__</string>
+	<key>StartInterval</key>
+	<integer>21600</integer>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/MarketWrist/launchd-stdout.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/MarketWrist/launchd-stderr.log</string>
+</dict>
+</plist>

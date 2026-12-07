@@ -1,0 +1,307 @@
+{
+  "schemaVersion": 1,
+  "marketId": "XKRX",
+  "displayNameZh": "韩股（KRX）",
+  "displayNameEn": "Korea Equities (KRX)",
+  "shortCode": "韩股",
+  "timezone": "Asia/Seoul",
+  "currency": "KRW",
+  "calendarVersion": "2026.12.07-v1",
+  "coverageStart": "2026-01-01",
+  "coverageEnd": "2027-12-31",
+  "verifiedUntil": "2026-12-31",
+  "source": "2026年依据韩国交易所（KRX）官方休市与高考日特殊交易时间公告核实；2027年按韩国法定节假日及每年11月第三个周四高考日惯例推算并标记 provisional=true。",
+  "notes": "韩股常规盘 09:00-15:30 连续交易，无午间休市；每年韩国大学修学能力考试日（CSAT）延后 1 小时至 10:00 开盘、16:30 收盘；每年最后一个工作日（12月31日）交易所休市。",
+  "defaultWeekdays": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "defaultSessions": [
+    {
+      "type": "REGULAR",
+      "startLocal": "09:00",
+      "endLocal": "15:30",
+      "crossesMidnight": false
+    }
+  ],
+  "dailyOverrides": [
+    {
+      "date": "2026-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "新年",
+      "reasonEn": "New Year's Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-16",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩国春节假期",
+      "reasonEn": "Seollal (Lunar New Year) Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-17",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩国春节",
+      "reasonEn": "Seollal (Lunar New Year)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-18",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩国春节假期",
+      "reasonEn": "Seollal (Lunar New Year) Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-03-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "三一节补休",
+      "reasonEn": "Independence Movement Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节",
+      "reasonEn": "Labour Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "儿童节",
+      "reasonEn": "Children's Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "佛诞日补休",
+      "reasonEn": "Buddha's Birthday (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-08-17",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "光复节补休",
+      "reasonEn": "Liberation Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-24",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节假期",
+      "reasonEn": "Chuseok Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节",
+      "reasonEn": "Chuseok",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "开天节补休",
+      "reasonEn": "National Foundation Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-09",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩文日",
+      "reasonEn": "Hangul Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-11-19",
+      "kind": "DELAYED_OPEN",
+      "reasonZh": "韩国高考日（CSAT）延后至 10:00 开盘、16:30 收盘",
+      "reasonEn": "CSAT Exam Day (Delayed Open 10:00-16:30 KST)",
+      "provisional": false,
+      "sessions": [
+        {
+          "type": "REGULAR",
+          "startLocal": "10:00",
+          "endLocal": "16:30",
+          "crossesMidnight": false
+        }
+      ]
+    },
+    {
+      "date": "2026-12-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "圣诞节",
+      "reasonEn": "Christmas Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-12-31",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "年末休市",
+      "reasonEn": "Year-End Market Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "新年（预计）",
+      "reasonEn": "New Year's Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-08",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩国春节假期（预计）",
+      "reasonEn": "Seollal Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-09",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩国春节假期（预计）",
+      "reasonEn": "Seollal Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-03-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "三一节（预计）",
+      "reasonEn": "Independence Movement Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节补休（预计）",
+      "reasonEn": "Labour Day Observed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "儿童节（预计）",
+      "reasonEn": "Children's Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-13",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "佛诞日（预计）",
+      "reasonEn": "Buddha's Birthday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-08-16",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "光复节补休（预计）",
+      "reasonEn": "Liberation Day Observed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-14",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节假期（预计）",
+      "reasonEn": "Chuseok Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-15",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节（预计）",
+      "reasonEn": "Chuseok (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-16",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节假期（预计）",
+      "reasonEn": "Chuseok Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "开天节补休（预计）",
+      "reasonEn": "National Foundation Day Observed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "韩文日补休（预计）",
+      "reasonEn": "Hangul Day Observed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-11-18",
+      "kind": "DELAYED_OPEN",
+      "reasonZh": "韩国高考日（CSAT）预计延后至 10:00 开盘、16:30 收盘",
+      "reasonEn": "Projected CSAT Exam Day (Delayed Open 10:00-16:30 KST, Provisional)",
+      "provisional": true,
+      "sessions": [
+        {
+          "type": "REGULAR",
+          "startLocal": "10:00",
+          "endLocal": "16:30",
+          "crossesMidnight": false
+        }
+      ]
+    },
+    {
+      "date": "2027-12-27",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "圣诞节补休（预计）",
+      "reasonEn": "Christmas Day Observed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-12-31",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "年末休市（预计）",
+      "reasonEn": "Year-End Market Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    }
+  ],
+  "defaultIndices": [
+    "XKRX:INDEX:KS11",
+    "XKRX:INDEX:KQ11"
+  ],
+  "sha256": "11eab4aff62646a9d2a940b621d9546bb6444b3742972ccc0aafbd4ed17f4d7a"
+}

@@ -1,0 +1,641 @@
+{
+  "schemaVersion": 1,
+  "marketId": "XSHG",
+  "displayNameZh": "A股（沪深）",
+  "displayNameEn": "China A-Shares (SSE / SZSE)",
+  "shortCode": "A股",
+  "timezone": "Asia/Shanghai",
+  "currency": "CNY",
+  "calendarVersion": "2026.12.07-v1",
+  "coverageStart": "2026-01-01",
+  "coverageEnd": "2027-12-31",
+  "verifiedUntil": "2026-12-31",
+  "source": "2026年依据上交所/深交所官方休市公告及国务院办公厅节假日安排核实；2027年按法定节假日惯例推算并标记 provisional=true。",
+  "notes": "09:15-09:25 为开盘集合竞价，09:25-09:30 为撮合过渡静默期；14:57-15:00 收盘集合竞价纳入常规午市（13:00-15:00 REGULAR_PM）；中国证券市场周末及调休补班日均不开市。",
+  "defaultWeekdays": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "defaultSessions": [
+    {
+      "type": "OPENING_AUCTION",
+      "startLocal": "09:15",
+      "endLocal": "09:25",
+      "crossesMidnight": false
+    },
+    {
+      "type": "REGULAR_AM",
+      "startLocal": "09:30",
+      "endLocal": "11:30",
+      "crossesMidnight": false
+    },
+    {
+      "type": "LUNCH_BREAK",
+      "startLocal": "11:30",
+      "endLocal": "13:00",
+      "crossesMidnight": false
+    },
+    {
+      "type": "REGULAR_PM",
+      "startLocal": "13:00",
+      "endLocal": "15:00",
+      "crossesMidnight": false
+    }
+  ],
+  "dailyOverrides": [
+    {
+      "date": "2026-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦休市",
+      "reasonEn": "New Year's Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-01-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦休市",
+      "reasonEn": "New Year's Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-01-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦休市",
+      "reasonEn": "New Year's Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-01-04",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "元旦调休周末，交易所不开市",
+      "reasonEn": "Adjusted Weekend (Sunday) - Exchange Closed",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-14",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "春节调休周末，交易所不开市",
+      "reasonEn": "Adjusted Weekend (Saturday) - Exchange Closed",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-15",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-16",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-17",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-18",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-19",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-20",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-21",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-22",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市",
+      "reasonEn": "Spring Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-28",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "春节调休周末，交易所不开市",
+      "reasonEn": "Adjusted Weekend (Saturday) - Exchange Closed",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-04-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "清明节休市",
+      "reasonEn": "Qingming Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-04-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "清明节休市",
+      "reasonEn": "Qingming Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-04-06",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "清明节休市",
+      "reasonEn": "Qingming Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市",
+      "reasonEn": "Labour Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市",
+      "reasonEn": "Labour Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市",
+      "reasonEn": "Labour Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市",
+      "reasonEn": "Labour Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市",
+      "reasonEn": "Labour Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-09",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "劳动节调休周末，交易所不开市",
+      "reasonEn": "Adjusted Weekend (Saturday) - Exchange Closed",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-06-19",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "端午节休市",
+      "reasonEn": "Dragon Boat Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-06-20",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "端午节休市",
+      "reasonEn": "Dragon Boat Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-06-21",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "端午节休市",
+      "reasonEn": "Dragon Boat Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-20",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "中秋节调休周末，交易所不开市",
+      "reasonEn": "Adjusted Weekend (Sunday) - Exchange Closed",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-25",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节休市",
+      "reasonEn": "Mid-Autumn Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-26",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节休市",
+      "reasonEn": "Mid-Autumn Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-27",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节休市",
+      "reasonEn": "Mid-Autumn Festival Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-06",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-07",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市",
+      "reasonEn": "National Day Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-10",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "国庆节调休周末，交易所不开市",
+      "reasonEn": "Adjusted Weekend (Saturday) - Exchange Closed",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦休市（预计）",
+      "reasonEn": "New Year's Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦休市（预计）",
+      "reasonEn": "New Year's Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦休市（预计）",
+      "reasonEn": "New Year's Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-31",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "春节调休周末，交易所永不开市（预计）",
+      "reasonEn": "Adjusted Weekend (Sunday) - Exchange Closed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-06",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-07",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-08",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-09",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-10",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-12",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-13",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春节休市（预计）",
+      "reasonEn": "Spring Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-14",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "春节调休周末，交易所永不开市（预计）",
+      "reasonEn": "Adjusted Weekend (Sunday) - Exchange Closed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-04-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "清明节休市（预计）",
+      "reasonEn": "Qingming Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-04-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "清明节休市（预计）",
+      "reasonEn": "Qingming Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-04-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "清明节休市（预计）",
+      "reasonEn": "Qingming Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市（预计）",
+      "reasonEn": "Labour Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市（预计）",
+      "reasonEn": "Labour Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市（预计）",
+      "reasonEn": "Labour Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市（预计）",
+      "reasonEn": "Labour Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "劳动节休市（预计）",
+      "reasonEn": "Labour Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-08",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "劳动节调休周末，交易所永不开市（预计）",
+      "reasonEn": "Adjusted Weekend (Saturday) - Exchange Closed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-06-09",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "端午节休市（预计）",
+      "reasonEn": "Dragon Boat Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-15",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "中秋节休市（预计）",
+      "reasonEn": "Mid-Autumn Festival Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-26",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "国庆节调休周末，交易所永不开市（预计）",
+      "reasonEn": "Adjusted Weekend (Sunday) - Exchange Closed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-06",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-07",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国庆节休市（预计）",
+      "reasonEn": "National Day Holiday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-09",
+      "kind": "ADJUSTED_WEEKEND_CLOSED",
+      "reasonZh": "国庆节调休周末，交易所永不开市（预计）",
+      "reasonEn": "Adjusted Weekend (Saturday) - Exchange Closed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    }
+  ],
+  "defaultIndices": [
+    "XSHG:INDEX:000001",
+    "XSHE:INDEX:399001",
+    "XSHE:INDEX:399006",
+    "XSHG:INDEX:000300"
+  ],
+  "sha256": "7c2141d715b9b8deab2abaa22357d5b30299e68cdc1f276e2ff337860de5eba3"
+}

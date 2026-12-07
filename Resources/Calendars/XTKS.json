@@ -1,0 +1,337 @@
+{
+  "schemaVersion": 1,
+  "marketId": "XTKS",
+  "displayNameZh": "日股（JPX/TSE）",
+  "displayNameEn": "Japan Equities (JPX / TSE)",
+  "shortCode": "日股",
+  "timezone": "Asia/Tokyo",
+  "currency": "JPY",
+  "calendarVersion": "2026.12.07-v1",
+  "coverageStart": "2026-01-01",
+  "coverageEnd": "2027-12-31",
+  "verifiedUntil": "2026-12-31",
+  "source": "2026年依据日本交易所集团（JPX/TSE）官方休市日历及日本国民祝日法核实；2027年依据祝日法及交易所惯例推算并标记 provisional=true。",
+  "notes": "东证现股交易时段为早市 09:00-11:30、午休 11:30-12:30、午市 12:30-15:30（含 15:25-15:30 收盘集合竞价）；年末 12 月 31 日及新年 1 月 2 日—3 日休市。",
+  "defaultWeekdays": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "defaultSessions": [
+    {
+      "type": "REGULAR_AM",
+      "startLocal": "09:00",
+      "endLocal": "11:30",
+      "crossesMidnight": false
+    },
+    {
+      "type": "LUNCH_BREAK",
+      "startLocal": "11:30",
+      "endLocal": "12:30",
+      "crossesMidnight": false
+    },
+    {
+      "type": "REGULAR_PM",
+      "startLocal": "12:30",
+      "endLocal": "15:30",
+      "crossesMidnight": false
+    }
+  ],
+  "dailyOverrides": [
+    {
+      "date": "2026-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦",
+      "reasonEn": "New Year's Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-01-02",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "交易所新年休市（1月2日）",
+      "reasonEn": "Market Holiday (Jan 2)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-01-12",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "成人之日",
+      "reasonEn": "Coming of Age Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "建国纪念之日",
+      "reasonEn": "National Foundation Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-02-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "天皇诞生日",
+      "reasonEn": "Emperor's Birthday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-03-20",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春分之日",
+      "reasonEn": "Vernal Equinox Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-04-29",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "昭和之日",
+      "reasonEn": "Showa Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "绿之日",
+      "reasonEn": "Greenery Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "儿童之日",
+      "reasonEn": "Children's Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-05-06",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "宪法纪念日补休",
+      "reasonEn": "Constitution Memorial Day (Observed)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-07-20",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "海之日",
+      "reasonEn": "Marine Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-08-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "山之日",
+      "reasonEn": "Mountain Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-21",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "敬老之日",
+      "reasonEn": "Respect for the Aged Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-22",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "国民休息日",
+      "reasonEn": "Citizens' Holiday",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-09-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "秋分之日",
+      "reasonEn": "Autumnal Equinox Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-10-12",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "体育之日",
+      "reasonEn": "Sports Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-11-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "文化之日",
+      "reasonEn": "Culture Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-11-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "勤劳感谢之日",
+      "reasonEn": "Labour Thanksgiving Day",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2026-12-31",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "年末休市（大晦日）",
+      "reasonEn": "Market Holiday (New Year's Eve)",
+      "provisional": false,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-01",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "元旦（预计）",
+      "reasonEn": "New Year's Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-01-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "成人之日（预计）",
+      "reasonEn": "Coming of Age Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "建国纪念之日（预计）",
+      "reasonEn": "National Foundation Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-02-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "天皇诞生日（预计）",
+      "reasonEn": "Emperor's Birthday (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-03-22",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "春分之日补休（预计）",
+      "reasonEn": "Vernal Equinox Day Observed (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-04-29",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "昭和之日（预计）",
+      "reasonEn": "Showa Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "宪法纪念日（预计）",
+      "reasonEn": "Constitution Memorial Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-04",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "绿之日（预计）",
+      "reasonEn": "Greenery Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-05-05",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "儿童之日（预计）",
+      "reasonEn": "Children's Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-07-19",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "海之日（预计）",
+      "reasonEn": "Marine Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-08-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "山之日（预计）",
+      "reasonEn": "Mountain Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-20",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "敬老之日（预计）",
+      "reasonEn": "Respect for the Aged Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-09-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "秋分之日（预计）",
+      "reasonEn": "Autumnal Equinox Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-10-11",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "体育之日（预计）",
+      "reasonEn": "Sports Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-11-03",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "文化之日（预计）",
+      "reasonEn": "Culture Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-11-23",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "勤劳感谢之日（预计）",
+      "reasonEn": "Labour Thanksgiving Day (Provisional)",
+      "provisional": true,
+      "sessions": []
+    },
+    {
+      "date": "2027-12-31",
+      "kind": "CLOSED_HOLIDAY",
+      "reasonZh": "年末休市（大晦日，预计）",
+      "reasonEn": "Market Holiday (New Year's Eve, Provisional)",
+      "provisional": true,
+      "sessions": []
+    }
+  ],
+  "defaultIndices": [
+    "XTKS:INDEX:N225",
+    "XTKS:INDEX:TOPIX"
+  ],
+  "sha256": "aec0d6d0d35440961884a60de9acde83f6a0edcab12e1a752a95adebdac619b8"
+}

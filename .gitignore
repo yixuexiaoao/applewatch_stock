@@ -1,0 +1,33 @@
+# Python & Virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Apple / Xcode / SwiftPM
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.ipa
+*.xcarchive/
+*.mobileprovision
+Config/LocalSigning.xcconfig
+
+# Server runtime & secrets
+Server/data/*.db
+Server/data/*.db-wal
+Server/data/*.db-shm
+Server/.env
+
+# Local specs & planning docs (not pushed to public repo)
+MarketWrist_系统开发文档*.md
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,16 @@
+// MarketWrist Shared Base Build Configuration
+// Safe for Git commit: contains NO Apple ID, Team ID, UDID, or secret tokens.
+// To customize Bundle ID prefix or Personal Team locally, copy
+// `Config/LocalSigning.xcconfig.template` to `Config/LocalSigning.xcconfig`.
+
+MW_BUNDLE_ID_PREFIX = com.marketwrist
+MW_DEVELOPMENT_TEAM =
+MW_APP_GROUP_ID =
+MW_MARKETING_VERSION = 1.0.0
+MW_BUILD_NUMBER = 1
+
+DEVELOPMENT_TEAM = $(MW_DEVELOPMENT_TEAM)
+CODE_SIGN_STYLE = Automatic
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+
+#include? "LocalSigning.xcconfig"
