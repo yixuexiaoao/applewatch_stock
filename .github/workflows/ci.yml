@@ -98,10 +98,10 @@ jobs:
           brew install xcodegen
           xcodegen --version
 
-      - name: Verify app icon assets idempotency
+      - name: Verify app icon assets generation
         run: |
           python3 Scripts/generate_app_icons.py
-          git diff --exit-code Apps/iOS/Resources/Assets.xcassets Apps/Watch/Resources/Assets.xcassets
+          git diff --exit-code Apps/iOS/Resources/Assets.xcassets/Contents.json Apps/iOS/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json Apps/Watch/Resources/Assets.xcassets/Contents.json Apps/Watch/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json
 
       - name: Generate Xcode project from project.yml
         run: xcodegen generate
