@@ -97,11 +97,12 @@ short_ver = str(ios_info.get("CFBundleShortVersionString", "")).strip()
 build_ver = str(ios_info.get("CFBundleVersion", "")).strip()
 
 errors = []
-if not ios_id or "$(" in ios_id:
+unresolved_marker = "$" + "("
+if not ios_id or unresolved_marker in ios_id:
     errors.append(f"Invalid iOS CFBundleIdentifier: {ios_id!r}")
-if not watch_id or "$(" in watch_id:
+if not watch_id or unresolved_marker in watch_id:
     errors.append(f"Invalid Watch CFBundleIdentifier: {watch_id!r}")
-if not widget_id or "$(" in widget_id:
+if not widget_id or unresolved_marker in widget_id:
     errors.append(f"Invalid Widget CFBundleIdentifier: {widget_id!r}")
 if companion_id != ios_id:
     errors.append(
