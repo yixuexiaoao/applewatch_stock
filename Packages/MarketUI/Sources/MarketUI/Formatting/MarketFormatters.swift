@@ -65,6 +65,39 @@ public enum MarketFormatters {
         return "<1m"
     }
 
+    /// Ultra-compact zero-space countdown string tailored for narrow watchOS rings, corners, and inline slots
+    /// (e.g. `"56m"`, `"1h25"`, `"12h"`, `"2d3h"`).
+    public static func compactCountdownString(
+        from now: Date,
+        to target: Date
+    ) -> String {
+        let rawSeconds = target.timeIntervalSince(now)
+        guard rawSeconds.isFinite, rawSeconds > 0 else {
+            return "0m"
+        }
+
+        if rawSeconds >= 86_400 {
+            let totalHours = Int(rawSeconds) / 3600
+            let days = totalHours / 24
+            let hours = totalHours % 24
+            return hours > 0 ? "\(days)d\(hours)h" : "\(days)d"
+        }
+
+        let totalMinutes = Int(rawSeconds) / 60
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if hours >= 10 {
+            return "\(hours)h"
+        }
+        if hours > 0 {
+            return minutes > 0 ? String(format: "%dh%02d", locale: posixLocale, hours, minutes) : "\(hours)h"
+        }
+        if minutes > 0 {
+            return "\(minutes)m"
+        }
+        return "<1m"
+    }
+
     /// Formats a price or index level with grouping separators.
     /// Returns `"••••"` when `hidden` is true, and `"--"` when `value` is `nil` or non-finite.
     public static func priceString(

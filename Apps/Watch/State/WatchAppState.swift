@@ -815,6 +815,10 @@ public final class WatchAppState: ObservableObject {
         updateConfig { $0.complicationShowExchangeTime = show }
     }
 
+    public func setComplicationStyle(_ style: ComplicationStyle) {
+        updateConfig { $0.complicationStyle = style }
+    }
+
     public func reloadWidgetsNow() {
         reloadWidgetsIfAvailable()
         refreshComplicationDiagnostics()
@@ -1166,7 +1170,8 @@ public final class WatchAppState: ObservableObject {
 
     private static func widgetKindDisplayName(_ kind: String) -> String {
         switch kind {
-        case "MarketClockQuick": return "股市时钟与自选"
+        case "MarketClockQuick": return "股市圆环与自选"
+        case "MarketSplitDashboard": return "左时钟右自选"
         case "MarketCountdown": return "美股全时段时钟"
         case "IndexChange": return "指数与个股涨跌"
         case "WatchlistSummary": return "全球市场与自选摘要"

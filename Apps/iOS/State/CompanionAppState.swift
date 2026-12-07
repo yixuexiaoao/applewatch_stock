@@ -389,6 +389,10 @@ public final class CompanionAppState: ObservableObject {
         mutateConfig { $0.complicationShowExchangeTime = show }
     }
 
+    public func setComplicationStyle(_ style: ComplicationStyle) {
+        mutateConfig { $0.complicationStyle = style }
+    }
+
     @discardableResult
     public func saveAndSyncComplicationPreferences(
         marketId: MarketID,
@@ -397,6 +401,7 @@ public final class CompanionAppState: ObservableObject {
         stockCount: Int,
         stocks: [InstrumentID],
         changeFormat: ChangeDisplayFormat,
+        complicationStyle: ComplicationStyle? = nil,
         colorConvention: ColorConvention? = nil
     ) async -> String {
         let clampedCount = max(0, min(2, stockCount))
@@ -407,6 +412,9 @@ public final class CompanionAppState: ObservableObject {
             cfg.complicationStockCount = clampedCount
             cfg.complicationStocks = stocks
             cfg.complicationChangeFormat = changeFormat
+            if let complicationStyle {
+                cfg.complicationStyle = complicationStyle
+            }
             if let colorConvention {
                 cfg.colorConvention = colorConvention
             }

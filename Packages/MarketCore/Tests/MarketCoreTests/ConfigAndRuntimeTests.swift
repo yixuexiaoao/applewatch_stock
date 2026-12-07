@@ -35,6 +35,8 @@ final class ConfigAndRuntimeTests: XCTestCase {
         XCTAssertFalse(migrated.remindersEnabled)
         XCTAssertEqual(migrated.providerMode, .clockOnly)
         XCTAssertEqual(migrated.selectedMarkets, [.xnas, .xhkg])
+        XCTAssertEqual(migrated.complicationStyle, .ringStocks)
+        XCTAssertEqual(MarketID.xnas.singleCharTag, "美")
 
         // Higher revision wins (reinstall restore scenario)
         let localFresh = UserConfig.default

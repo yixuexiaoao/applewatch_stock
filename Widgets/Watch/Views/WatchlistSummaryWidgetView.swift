@@ -92,16 +92,12 @@ public struct WatchlistSummaryWidgetView: View {
         }
         .widgetLabel {
             if let first = entry.items.first, validSnapshot(first.snapshot) != nil {
-                Text("\(first.metadata.displayNameZh) · 交易中 \(activeCount)市")
+                Text("\(first.metadata.displayNameZh) · \(activeCount)市交易")
             } else if let lead = entry.relayEvaluations.first {
-                let localClock = MarketFormatters.exchangeLocalClockString(
-                    date: entry.date,
-                    marketId: lead.marketId,
-                    exchangeTimeZone: lead.timeZone
-                )
-                Text("\(lead.shortCode)\(lead.phaseGuidance.phaseBadgeZh) \(localClock)")
+                let localHHmm = MarketFormatters.timeString(entry.date, mode: .exchange, exchangeTimeZone: lead.timeZone)
+                Text("\(lead.shortCode)\(lead.phaseGuidance.phaseBadgeZh) \(localHHmm)")
             } else {
-                Text("全球 \(activeCount)/\(entry.relayEvaluations.count) 交易中")
+                Text("全球 \(activeCount)/\(entry.relayEvaluations.count) 开市")
             }
         }
     }
@@ -145,10 +141,10 @@ public struct WatchlistSummaryWidgetView: View {
 
     private var relayHeaderBar: some View {
         let previewEvals = Array(entry.relayEvaluations.prefix(2))
-        return HStack(spacing: 6) {
+        return HStack(spacing: 5) {
             ForEach(previewEvals, id: \.marketId) { eval in
-                HStack(spacing: 2) {
-                    Text(eval.shortCode)
+                HStack(spacing: 1) {
+                    Text(eval.marketId.singleCharTag)
                         .fontWeight(.bold)
                         .widgetAccentable()
                     Text(eval.phaseGuidance.phaseBadgeZh)
@@ -159,16 +155,10 @@ public struct WatchlistSummaryWidgetView: View {
             }
             Spacer(minLength: 2)
             if entry.showExchangeLocalTime, let lead = previewEvals.first {
-                Text(
-                    MarketFormatters.exchangeLocalClockString(
-                        date: entry.date,
-                        marketId: lead.marketId,
-                        exchangeTimeZone: lead.timeZone
-                    )
-                )
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                Text(MarketFormatters.timeString(entry.date, mode: .exchange, exchangeTimeZone: lead.timeZone))
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
     }

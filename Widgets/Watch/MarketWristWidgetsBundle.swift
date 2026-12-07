@@ -6,6 +6,7 @@ import WidgetKit
 struct MarketWristWidgetsBundle: WidgetBundle {
     var body: some Widget {
         MarketClockQuickWidget()
+        MarketSplitDashboardWidget()
         MarketCountdownWidget()
         IndexChangeWidget()
         WatchlistSummaryWidget()
@@ -13,7 +14,7 @@ struct MarketWristWidgetsBundle: WidgetBundle {
 }
 
 /// Primary customizable clock & 0–2 watchlist complication driven by Watch/iPhone Settings (`UserConfig`).
-/// Uses pure `StaticConfiguration` (no AppIntents metadata) for maximum reliability under WatchBridge & Personal Team signing.
+/// Defaults to the Circular Ring + Watchlist layout (`ringStocks`) and supports switching between all 4 styles.
 @available(watchOS 10.0, *)
 public struct MarketClockQuickWidget: Widget {
     public let kind: String = "MarketClockQuick"
@@ -27,8 +28,33 @@ public struct MarketClockQuickWidget: Widget {
         ) { entry in
             MarketCountdownWidgetView(entry: entry)
         }
-        .configurationDisplayName("股市时钟与自选")
-        .description("显示所选股市当地时间、早盘/开盘/夜盘倒计时与自选涨跌（在手表设置页切换市场与股票）。")
+        .configurationDisplayName("股市圆环与自选")
+        .description("圆环显示时段进度与结束时间，右侧显示当地时间与自选涨跌（可在设置切换 4 种风格）。")
+        .supportedFamilies([
+            .accessoryCircular,
+            .accessoryRectangular,
+            .accessoryInline,
+            .accessoryCorner
+        ])
+    }
+}
+
+/// Dedicated Split Dashboard widget: left side shows crisp digital market time & countdown, right side shows 1–2 stocks.
+@available(watchOS 10.0, *)
+public struct MarketSplitDashboardWidget: Widget {
+    public let kind: String = "MarketSplitDashboard"
+
+    public init() {}
+
+    public var body: some WidgetConfiguration {
+        StaticConfiguration(
+            kind: kind,
+            provider: MarketSplitDashboardProvider()
+        ) { entry in
+            MarketCountdownWidgetView(entry: entry)
+        }
+        .configurationDisplayName("左时钟右自选")
+        .description("左侧大号数字时间与倒计时，右侧直接展示自选股涨跌，清晰不截断。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,
@@ -39,7 +65,7 @@ public struct MarketClockQuickWidget: Widget {
 }
 
 /// Dedicated US market all-session clock (`XNAS`) displaying ET local time, overnight/pre-market/regular/after-hours
-/// phase countdowns, and up to 2 US stocks without requiring AppIntent configuration.
+/// phase ring & countdowns, and up to 2 US stocks.
 @available(watchOS 10.0, *)
 public struct MarketCountdownWidget: Widget {
     public let kind: String = "MarketCountdown"
@@ -54,7 +80,7 @@ public struct MarketCountdownWidget: Widget {
             MarketCountdownWidgetView(entry: entry)
         }
         .configurationDisplayName("美股全时段时钟")
-        .description("直显美股当地时间与夜盘/早盘/正盘/盘后倒计时及美股自选涨跌。")
+        .description("专显美股当地时间与夜盘/早盘/正盘/盘后圆环进度及倒计时。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,
@@ -79,7 +105,7 @@ public struct IndexChangeWidget: Widget {
             IndexChangeWidgetView(entry: entry)
         }
         .configurationDisplayName("指数与个股涨跌")
-        .description("展示主指数或首选自选股的涨跌金额/百分比与市场阶段。")
+        .description("展示主指数或首选自选股的涨跌金额/百分比与市场阶段圆环。")
         .supportedFamilies([
             .accessoryCircular,
             .accessoryRectangular,

@@ -15,6 +15,7 @@ public struct MarketCountdownEntry: TimelineEntry {
     public let trackedStocks: [WatchlistSummaryEntry.ItemSummary]
     public let changeFormat: ChangeDisplayFormat
     public let showExchangeLocalTime: Bool
+    public let layoutStyle: ComplicationStyle
     public let config: UserConfig
     public let relevance: TimelineEntryRelevance?
 
@@ -27,6 +28,7 @@ public struct MarketCountdownEntry: TimelineEntry {
         trackedStocks: [WatchlistSummaryEntry.ItemSummary] = [],
         changeFormat: ChangeDisplayFormat = .percent,
         showExchangeLocalTime: Bool = true,
+        layoutStyle: ComplicationStyle = .ringStocks,
         config: UserConfig,
         relevance: TimelineEntryRelevance?
     ) {
@@ -38,6 +40,7 @@ public struct MarketCountdownEntry: TimelineEntry {
         self.trackedStocks = trackedStocks
         self.changeFormat = changeFormat
         self.showExchangeLocalTime = showExchangeLocalTime
+        self.layoutStyle = layoutStyle
         self.config = config
         self.relevance = relevance
     }
@@ -152,6 +155,7 @@ public struct MarketClockQuickProvider: TimelineProvider {
         Task {
             let entry = await MarketClockBuilder.buildSnapshotEntry(
                 forcedMarket: nil,
+                forcedStyle: nil,
                 isPreview: isPreview
             )
             box.call(entry)
@@ -161,7 +165,43 @@ public struct MarketClockQuickProvider: TimelineProvider {
     public func getTimeline(in context: Context, completion: @escaping (Timeline<MarketCountdownEntry>) -> Void) {
         let box = SendableCompletionBox(completion)
         Task {
-            let timeline = await MarketClockBuilder.buildTimeline(forcedMarket: nil)
+            let timeline = await MarketClockBuilder.buildTimeline(forcedMarket: nil, forcedStyle: nil)
+            box.call(timeline)
+        }
+    }
+}
+
+/// Dedicated Left-Clock / Right-Stocks split dashboard provider.
+@available(watchOS 10.0, iOS 17.0, *)
+public struct MarketSplitDashboardProvider: TimelineProvider {
+    public typealias Entry = MarketCountdownEntry
+
+    public init() {}
+
+    public func placeholder(in context: Context) -> MarketCountdownEntry {
+        WidgetPlaceholderFactory.marketCountdownEntry(style: .splitClockStocks)
+    }
+
+    public func getSnapshot(in context: Context, completion: @escaping (MarketCountdownEntry) -> Void) {
+        let box = SendableCompletionBox(completion)
+        let isPreview = context.isPreview
+        Task {
+            let entry = await MarketClockBuilder.buildSnapshotEntry(
+                forcedMarket: nil,
+                forcedStyle: .splitClockStocks,
+                isPreview: isPreview
+            )
+            box.call(entry)
+        }
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<MarketCountdownEntry>) -> Void) {
+        let box = SendableCompletionBox(completion)
+        Task {
+            let timeline = await MarketClockBuilder.buildTimeline(
+                forcedMarket: nil,
+                forcedStyle: .splitClockStocks
+            )
             box.call(timeline)
         }
     }
@@ -175,7 +215,7 @@ public struct MarketCountdownProvider: TimelineProvider {
     public init() {}
 
     public func placeholder(in context: Context) -> MarketCountdownEntry {
-        WidgetPlaceholderFactory.marketCountdownEntry()
+        WidgetPlaceholderFactory.marketCountdownEntry(style: .ringStocks)
     }
 
     public func getSnapshot(in context: Context, completion: @escaping (MarketCountdownEntry) -> Void) {
@@ -184,6 +224,7 @@ public struct MarketCountdownProvider: TimelineProvider {
         Task {
             let entry = await MarketClockBuilder.buildSnapshotEntry(
                 forcedMarket: .xnas,
+                forcedStyle: nil,
                 isPreview: isPreview
             )
             box.call(entry)
@@ -193,7 +234,7 @@ public struct MarketCountdownProvider: TimelineProvider {
     public func getTimeline(in context: Context, completion: @escaping (Timeline<MarketCountdownEntry>) -> Void) {
         let box = SendableCompletionBox(completion)
         Task {
-            let timeline = await MarketClockBuilder.buildTimeline(forcedMarket: .xnas)
+            let timeline = await MarketClockBuilder.buildTimeline(forcedMarket: .xnas, forcedStyle: nil)
             box.call(timeline)
         }
     }
@@ -409,11 +450,16 @@ public struct WatchlistSummaryProvider: TimelineProvider {
 
 @available(watchOS 10.0, iOS 17.0, *)
 private enum MarketClockBuilder {
-    static func buildSnapshotEntry(forcedMarket: MarketID?, isPreview: Bool) async -> MarketCountdownEntry {
+    static func buildSnapshotEntry(
+        forcedMarket: MarketID?,
+        forcedStyle: ComplicationStyle?,
+        isPreview: Bool
+    ) async -> MarketCountdownEntry {
         let now = Date()
         let loader = WidgetDataLoader()
         let cfg = loader.config
         let marketId = forcedMarket ?? cfg.complicationMarket
+        let resolvedStyle = forcedStyle ?? cfg.complicationStyle
         let eval = loader.evaluateMarket(marketId, at: now)
         let primaryIndex = DefaultCatalog.indices(for: marketId).first
         let trackedMetas = loader.resolveQuickTrackedStocks(
@@ -453,16 +499,21 @@ private enum MarketClockBuilder {
             trackedStocks: trackedItems,
             changeFormat: cfg.complicationChangeFormat,
             showExchangeLocalTime: cfg.complicationShowExchangeTime,
+            layoutStyle: resolvedStyle,
             config: cfg,
             relevance: WidgetRelevanceHelper.relevance(for: eval, at: now)
         )
     }
 
-    static func buildTimeline(forcedMarket: MarketID?) async -> Timeline<MarketCountdownEntry> {
+    static func buildTimeline(
+        forcedMarket: MarketID?,
+        forcedStyle: ComplicationStyle?
+    ) async -> Timeline<MarketCountdownEntry> {
         let now = Date()
         let loader = WidgetDataLoader()
         let cfg = loader.config
         let marketId = forcedMarket ?? cfg.complicationMarket
+        let resolvedStyle = forcedStyle ?? cfg.complicationStyle
         let initialEval = loader.evaluateMarket(marketId, at: now)
         let primaryIndex = DefaultCatalog.indices(for: marketId).first
         let trackedMetas = loader.resolveQuickTrackedStocks(
@@ -509,6 +560,7 @@ private enum MarketClockBuilder {
                 trackedStocks: trackedItems,
                 changeFormat: cfg.complicationChangeFormat,
                 showExchangeLocalTime: cfg.complicationShowExchangeTime,
+                layoutStyle: resolvedStyle,
                 config: cfg,
                 relevance: WidgetRelevanceHelper.relevance(for: eval, at: entryDate)
             )
@@ -527,7 +579,7 @@ private enum MarketClockBuilder {
 
 @available(watchOS 10.0, iOS 17.0, *)
 private enum WidgetPlaceholderFactory {
-    static func marketCountdownEntry() -> MarketCountdownEntry {
+    static func marketCountdownEntry(style: ComplicationStyle = .ringStocks) -> MarketCountdownEntry {
         let now = Date()
         let eval = makePlaceholderEvaluation(marketId: .xnas, status: .preMarket, at: now)
         let primaryIndex = DefaultCatalog.indices(for: .xnas).first
@@ -547,6 +599,7 @@ private enum WidgetPlaceholderFactory {
             trackedStocks: defaultStocks,
             changeFormat: .percent,
             showExchangeLocalTime: true,
+            layoutStyle: style,
             config: .default,
             relevance: nil
         )

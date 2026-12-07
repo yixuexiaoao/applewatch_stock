@@ -40,54 +40,50 @@ public struct IndexChangeWidgetView: View {
     @ViewBuilder
     private var circularView: some View {
         let meta = entry.metadata
+        let eval = entry.evaluation
+        let statusColor = MarketTheme.statusColor(for: eval.status)
         if let snap = validSnapshot {
             let trend = trendValue(for: snap)
             let color = MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention)
-            if entry.changeFormat == .both {
-                VStack(spacing: 0) {
+            let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
+            Gauge(value: eval.ringProgress, in: 0.0...1.0) {
+                Text(eval.marketId.singleCharTag)
+                    .font(.system(size: 8.5, weight: .bold))
+            } currentValueLabel: {
+                VStack(spacing: -1) {
                     Text(compactTitle(meta))
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .lineLimit(1)
-                    Text(MarketFormatters.compactAmountDeltaString(snap.change, currency: meta.isIndex ? nil : snap.currency, isIndex: meta.isIndex))
+                        .minimumScaleFactor(0.65)
+                    Text(formattedChange(snap: snap, isIndex: meta.isIndex, format: compactFmt))
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
                         .foregroundStyle(color)
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
-                    Text(MarketFormatters.changePercentString(snap.changePercent))
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(color)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
-                }
-            } else {
-                VStack(spacing: 1) {
-                    Text(compactTitle(meta))
-                        .font(.system(size: 10, weight: .bold))
-                        .lineLimit(1)
-                    Text(MarketTheme.trendSymbol(for: trend))
-                        .font(.system(size: 9))
-                        .foregroundStyle(color)
-                        .widgetAccentable()
-                    Text(formattedChange(snap: snap, isIndex: meta.isIndex, format: entry.changeFormat))
-                        .font(.system(size: 11, weight: .bold).monospacedDigit())
-                        .foregroundStyle(color)
-                        .minimumScaleFactor(0.6)
-                        .lineLimit(1)
                 }
             }
+            .gaugeStyle(.accessoryCircular)
+            .tint(color)
+            .widgetAccentable()
         } else {
-            VStack(spacing: 1) {
-                Text(compactTitle(meta))
-                    .font(.system(size: 10, weight: .bold))
-                    .lineLimit(1)
-                Text(entry.evaluation.phaseGuidance.phaseBadgeZh)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text("--")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
+            Gauge(value: eval.ringProgress, in: 0.0...1.0) {
+                Text(eval.marketId.singleCharTag)
+                    .font(.system(size: 8.5, weight: .bold))
+            } currentValueLabel: {
+                VStack(spacing: -1) {
+                    Text(compactTitle(meta))
+                        .font(.system(size: 9, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    Text(eval.phaseGuidance.phaseBadgeZh)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(statusColor)
+                        .lineLimit(1)
+                }
             }
+            .gaugeStyle(.accessoryCircular)
+            .tint(statusColor)
+            .widgetAccentable()
         }
     }
 
@@ -95,6 +91,7 @@ public struct IndexChangeWidgetView: View {
     private var cornerView: some View {
         let meta = entry.metadata
         let eval = entry.evaluation
+        let localHHmm = MarketFormatters.timeString(entry.date, mode: .exchange, exchangeTimeZone: eval.timeZone)
         Group {
             if let snap = validSnapshot {
                 let trend = trendValue(for: snap)
@@ -107,24 +104,17 @@ public struct IndexChangeWidgetView: View {
             } else {
                 Text(eval.phaseGuidance.phaseBadgeZh)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MarketTheme.statusColor(for: eval.status))
             }
         }
         .widgetLabel {
             if let snap = validSnapshot {
                 let priceText = MarketFormatters.priceString(snap.price, isIndex: meta.isIndex, hidden: !entry.config.showPrice)
-                if entry.showExchangeLocalTime {
-                    let localClock = MarketFormatters.exchangeLocalClockString(
-                        date: entry.date,
-                        marketId: eval.marketId,
-                        exchangeTimeZone: eval.timeZone
-                    )
-                    Text("\(meta.displayNameZh) \(priceText) · \(localClock)")
-                } else {
-                    Text("\(meta.displayNameZh) \(priceText)")
-                }
+                Text("\(compactTitle(meta)) \(priceText)")
+            } else if entry.showExchangeLocalTime {
+                Text("\(compactTitle(meta)) · \(localHHmm)")
             } else {
-                Text("\(meta.displayNameZh) · \(eval.phaseGuidance.phaseBadgeZh)")
+                Text("\(compactTitle(meta)) · \(eval.shortCode)")
             }
         }
     }
@@ -136,17 +126,14 @@ public struct IndexChangeWidgetView: View {
         if let snap = validSnapshot {
             let trend = trendValue(for: snap)
             let symbol = MarketTheme.trendSymbol(for: trend)
-            let changeStr = formattedChange(snap: snap, isIndex: meta.isIndex, format: entry.changeFormat)
-            Text("\(meta.displayNameZh) \(symbol)\(changeStr)")
+            let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
+            let changeStr = formattedChange(snap: snap, isIndex: meta.isIndex, format: compactFmt)
+            Text("\(compactTitle(meta)) \(symbol)\(changeStr)")
         } else if entry.showExchangeLocalTime {
-            let localClock = MarketFormatters.exchangeLocalClockString(
-                date: entry.date,
-                marketId: eval.marketId,
-                exchangeTimeZone: eval.timeZone
-            )
-            Text("\(meta.displayNameZh) \(eval.phaseGuidance.phaseBadgeZh) \(localClock)")
+            let localHHmm = MarketFormatters.timeString(entry.date, mode: .exchange, exchangeTimeZone: eval.timeZone)
+            Text("\(compactTitle(meta)) \(eval.phaseGuidance.phaseBadgeZh) \(localHHmm)")
         } else {
-            Text("\(meta.displayNameZh) \(eval.phaseGuidance.phaseBadgeZh)")
+            Text("\(compactTitle(meta)) \(eval.phaseGuidance.phaseBadgeZh)")
         }
     }
 

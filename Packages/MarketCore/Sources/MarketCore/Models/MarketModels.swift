@@ -51,6 +51,17 @@ public enum MarketID: String, CaseIterable, Codable, Sendable, Hashable, Identif
         }
     }
 
+    /// Single-character compact badge for tight circular rings, corners, and inline complications.
+    public var singleCharTag: String {
+        switch self {
+        case .xshg: return "A"
+        case .xhkg: return "港"
+        case .xnas: return "美"
+        case .xtks: return "日"
+        case .xkrx: return "韩"
+        }
+    }
+
     public var defaultTimezoneIdentifier: String {
         switch self {
         case .xshg: return "Asia/Shanghai"
@@ -627,6 +638,23 @@ public struct MarketEvaluation: Sendable, Equatable, Hashable {
             return currentPhaseEnd
         }
         return nextRegularOpen ?? nextSession?.start
+    }
+
+    /// Normalized `[0, 1]` ring progress for circular/linear watchOS gauges across active and closed wait states.
+    public var ringProgress: Double {
+        if let phaseProgress, phaseProgress.isFinite {
+            return min(max(phaseProgress, 0.0), 1.0)
+        }
+        if let target = phaseGuidance.nextEventDate ?? primaryCountdownTarget {
+            let remaining = target.timeIntervalSince(evaluatedAt)
+            if remaining <= 0 {
+                return 1.0
+            }
+            let referenceWindow: TimeInterval = 12 * 3600
+            let progress = 1.0 - min(remaining / referenceWindow, 1.0)
+            return min(max(progress, 0.06), 0.96)
+        }
+        return 0.0
     }
 
     /// Semantic Chinese phase badge and next-event countdown guidance across all five markets.

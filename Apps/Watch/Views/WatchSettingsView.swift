@@ -42,6 +42,16 @@ public struct WatchSettingsView: View {
             }
 
             Section("表盘复杂功能定制") {
+                Picker("表盘风格", selection: complicationStyleBinding) {
+                    ForEach(ComplicationStyle.allCases, id: \.self) { style in
+                        Text(style.localizedTitleZh).tag(style)
+                    }
+                }
+
+                Text(appState.config.complicationStyle.shortDescriptionZh)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+
                 Picker("表盘市场", selection: complicationMarketBinding) {
                     ForEach(MarketID.allCases) { market in
                         Text(market.shortCode).tag(market)
@@ -378,6 +388,13 @@ public struct WatchSettingsView: View {
         Binding(
             get: { appState.config.lowDataModeAware },
             set: { appState.setLowDataModeAware($0) }
+        )
+    }
+
+    private var complicationStyleBinding: Binding<ComplicationStyle> {
+        Binding(
+            get: { appState.config.complicationStyle },
+            set: { appState.setComplicationStyle($0) }
         )
     }
 

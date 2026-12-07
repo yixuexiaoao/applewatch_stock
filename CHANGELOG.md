@@ -4,6 +4,42 @@
 
 ---
 
+## [1.2.0] - 2026-12-07
+
+### 新增
+
+- **四套 watchOS 表盘风格系统 (`Packages/MarketCore/`, `Widgets/Watch/`)**：
+  - 新增 `ComplicationStyle`（`ringStocks` 圆环+自选 [默认]、`splitClockStocks` 左时钟右自选、`timelineBar` 时段进度条、`classicCompact` 经典紧凑），支持在手表 `设置 → 表盘复杂功能定制` 与 iPhone `表盘配置与预览` 实时切换并同步。
+  - 在 `MarketWristWidgetsBundle` 新增第 5 款独立纯静态表盘组件 `MarketSplitDashboardWidget`（`左时钟右自选`，`kind: "MarketSplitDashboard"`），可直接与 `股市圆环与自选` 同时添加在表盘不同槽位。
+  - `MarketEvaluation` 新增全时段归一化进度 `ringProgress`（覆盖夜盘、早盘、正盘、盘后、午休及休市倒计时），`MarketID` 新增单字标签 `singleCharTag`（`美/A/港/日/韩`），`MarketFormatters` 新增无空格紧凑倒计时 `compactCountdownString`（如 `56m`、`1h25`、`12h`、`2d3h`）。
+
+### 优化
+
+- **彻底解决表盘重复时间与文字截断问题 (`Widgets/Watch/Views/`)**：
+  - **矩形槽位（Rectangular / 智能叠放）**：
+    - 默认「圆环+自选」：左侧原生 watchOS `Gauge(.accessoryCircular)` 圆环展示当前时段进度、中心显示所属时段与剩余时间、圆环底部显示该时段结束时间；右侧仅显示一次当地时间与市场标签，下方清晰展示 0–2 只自选涨跌或下一时段提示（纯时钟模式自动展示倒计时与正盘时段，不再占位 `--`）。
+    - 「左时钟右自选」：左侧大号数字时间 + 市场阶段 + 紧凑倒计时，竖线分隔右侧 1–2 只自选涨跌。
+    - 「时段进度条」：顶栏单次时间、中栏线性进度条 + 紧凑倒计时、底栏双股横向速览。
+    - 「经典紧凑」：去掉冗余「美东」前缀与重复标题，确保 40–49mm 表盘完整不截断。
+  - **圆形槽位（Circular）**：升级为原生 `Gauge(.accessoryCircular)` 进度圆环，环内展示时段与倒计时、环底展示时段结束时间。
+  - **角落槽位（Corner）**：内角仅展示单字市场 + 当地时间（消除内角与外弧重复显示时间的冗余），外弧在圆环/进度条风格下渲染原生弧形 `Gauge`（起止标注「所属时段 → 结束时间」），其余风格展示精简短标签，彻底杜绝截断。
+  - **行内槽位（Inline）**：压缩至 14 字以内紧凑格式（如 `美夜盘 03:04 距早盘56m`），不再出现 `距离早盘…` 截断。
+- **iPhone 表盘预览实验室同步升级 (`Apps/iOS/`)**：
+  - `ComplicationPreviewView` 接入 4 套表盘风格实时预览与一键同步，`CompanionAppState` 支持保存与同步 `complicationStyle`。
+
+### 验证
+
+> 以下验证均在本机 Windows 环境实际执行并观察到通过输出：
+
+- **脚本语法、静态交叉校验与测试**：Git Bash `bash -n Scripts/package_unsigned_ipa.sh` 通过；`.venv\Scripts\python.exe Scripts/verify_swift_static.py` 退出码 0（51 个 Swift 文件词法与括号平衡、0 违规、0 处 `AppIntents` 残留、0 敏感信息泄露，`VERSION` 1.2.0 / `Base.xcconfig` Build 4 全量对齐）；`.venv\Scripts\python.exe Scripts/validate_calendars.py --require-tzdata` 退出码 0；`.venv\Scripts\python.exe -m pytest Tests/Python Server/tests -v` 共 **26 passed**。
+
+### 待 CI 与真机实测项
+
+- **GitHub Actions macOS Runner**：`swift test`（含新增 `ComplicationStyle`、`singleCharTag`、`compactCountdownString` 单元测试）、`xcodegen generate`、Xcode 16 iOS/watchOS 模拟器编译、真机无签归档及 `MarketWrist-unsigned-companion-ipa` 打包。
+- **Apple Watch 真机视觉核验**：40–49mm 表盘四类槽位（圆形圆环、角落弧形进度、矩形圆环+自选 / 左时钟右自选、行内槽位）实机观感与零截断确认。
+
+---
+
 ## [1.1.1] - 2026-12-07
 
 ### 修复

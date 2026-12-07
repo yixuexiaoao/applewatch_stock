@@ -3,8 +3,9 @@ import MarketUI
 import SwiftUI
 import WidgetKit
 
-/// Renders `MarketClockQuickWidget` and `MarketCountdownWidget` across circular,
-/// rectangular (including Smart Stack), inline, and corner families.
+/// Renders `MarketClockQuickWidget`, `MarketSplitDashboardWidget`, and `MarketCountdownWidget`
+/// across circular, rectangular (including Smart Stack), inline, and corner families with
+/// zero duplicate timestamps and 4 selectable visual styles.
 @available(watchOS 10.0, *)
 public struct MarketCountdownWidgetView: View {
     @Environment(\.widgetFamily) private var family
@@ -38,10 +39,13 @@ public struct MarketCountdownWidgetView: View {
         }
     }
 
+    // MARK: - Circular Complication (Native Phase Ring Gauge)
+
     @ViewBuilder
     private var circularView: some View {
         let eval = entry.evaluation
         let guidance = eval.phaseGuidance
+        let statusColor = eval.calendarStale ? Color.orange : MarketTheme.statusColor(for: eval.status)
 
         if eval.calendarStale {
             VStack(spacing: 1) {
@@ -53,130 +57,146 @@ public struct MarketCountdownWidgetView: View {
                     .foregroundStyle(.orange)
             }
         } else if entry.trackedStocks.count == 1,
+                  entry.layoutStyle != .ringStocks,
                   let item = entry.trackedStocks.first,
                   let snap = validSnapshot(item.snapshot) {
             let trend = trendValue(for: snap)
+            let trendColor = MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention)
             let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
             let changeText = MarketFormatters.changeDisplayString(
                 snapshot: snap,
                 isIndex: item.metadata.isIndex,
                 format: compactFmt
             )
-            VStack(spacing: 1) {
-                Text(eval.shortCode)
-                    .font(.system(size: 12, weight: .bold))
-                    .widgetAccentable()
-                    .lineLimit(1)
-                Text(guidance.phaseBadgeZh)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(MarketTheme.statusColor(for: eval.status))
-                    .lineLimit(1)
-                Text("\(MarketTheme.trendSymbol(for: trend))\(changeText)")
-                    .font(.system(size: 10.5, weight: .bold).monospacedDigit())
-                    .foregroundStyle(MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention))
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
+            Gauge(value: eval.ringProgress, in: 0.0...1.0) {
+                Text(eval.marketId.singleCharTag)
+                    .font(.system(size: 9, weight: .bold))
+            } currentValueLabel: {
+                VStack(spacing: -1) {
+                    Text(compactStockLabel(item.metadata))
+                        .font(.system(size: 9, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    Text(changeText)
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(trendColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
             }
+            .gaugeStyle(.accessoryCircular)
+            .tint(trendColor)
+            .widgetAccentable()
         } else {
-            VStack(spacing: 1) {
-                Text(eval.shortCode)
-                    .font(.system(size: 12, weight: .bold))
-                    .widgetAccentable()
+            let endLabel = targetClockHHmm(eval: eval, guidance: guidance) ?? eval.marketId.singleCharTag
+            let remaining = compactRemainingString(eval: eval, guidance: guidance)
+
+            Gauge(value: eval.ringProgress, in: 0.0...1.0) {
+                Text(endLabel)
+                    .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
                     .lineLimit(1)
-                Text(guidance.phaseBadgeZh)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(MarketTheme.statusColor(for: eval.status))
-                    .lineLimit(1)
-                compactCountdownOrTime(eval: eval, guidance: guidance)
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .minimumScaleFactor(0.65)
-                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            } currentValueLabel: {
+                VStack(spacing: -1) {
+                    Text(guidance.phaseBadgeZh)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(statusColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text(remaining)
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
+            .gaugeStyle(.accessoryCircular)
+            .tint(statusColor)
+            .widgetAccentable()
         }
     }
+
+    // MARK: - Corner Complication (Zero Duplicate Time + Curved Progress Gauge)
 
     @ViewBuilder
     private var cornerView: some View {
         let eval = entry.evaluation
         let guidance = eval.phaseGuidance
-        let displayTimeTarget = guidance.nextEventDate ?? eval.primaryCountdownTarget
+        let statusColor = eval.calendarStale ? Color.orange : MarketTheme.statusColor(for: eval.status)
+        let localHHmm = exchangeHHmm(eval: eval)
+        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance)
+        let remaining = compactRemainingString(eval: eval, guidance: guidance)
 
         VStack(spacing: 0) {
-            Text(eval.shortCode)
-                .font(.system(size: 12, weight: .bold))
-                .widgetAccentable()
-                .lineLimit(1)
             if eval.calendarStale {
+                Text(eval.shortCode)
+                    .font(.system(size: 11, weight: .bold))
+                    .widgetAccentable()
                 Text("--:--")
-                    .font(.system(size: 11).monospacedDigit())
+                    .font(.system(size: 10.5).monospacedDigit())
             } else if entry.showExchangeLocalTime {
-                Text(
-                    MarketFormatters.timeString(
-                        entry.date,
-                        mode: .exchange,
-                        exchangeTimeZone: eval.timeZone,
-                        includeSeconds: false
-                    )
-                )
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .lineLimit(1)
-            } else if let target = displayTimeTarget {
-                Text(
-                    MarketFormatters.timeString(
-                        target,
-                        mode: entry.config.displayTimezone,
-                        exchangeTimeZone: eval.timeZone,
-                        includeSeconds: false
-                    )
-                )
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .lineLimit(1)
-            } else {
-                Text(guidance.phaseBadgeZh)
-                    .font(.system(size: 10))
+                Text(eval.marketId.singleCharTag)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(statusColor)
+                    .widgetAccentable()
                     .lineLimit(1)
+                Text(localHHmm)
+                    .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            } else {
+                Text(eval.shortCode)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(statusColor)
+                    .widgetAccentable()
+                    .lineLimit(1)
+                Text(remaining)
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         .widgetLabel {
             if eval.calendarStale {
                 Text("日历待更新")
-            } else if let target = displayTimeTarget {
-                let rem = MarketFormatters.countdownString(from: entry.date, to: target, includeSeconds: false)
-                if entry.showExchangeLocalTime {
-                    let localClock = MarketFormatters.exchangeLocalClockString(
-                        date: entry.date,
-                        marketId: eval.marketId,
-                        exchangeTimeZone: eval.timeZone
-                    )
-                    Text("\(localClock) · \(guidance.nextEventLabelZh) \(rem)")
-                } else {
-                    Text("\(guidance.phaseBadgeZh) \(guidance.nextEventLabelZh) \(rem)")
+            } else if let endHHmm,
+                      (entry.layoutStyle == .ringStocks || entry.layoutStyle == .timelineBar) {
+                Gauge(value: eval.ringProgress, in: 0.0...1.0) {
+                    Text(eval.shortCode)
+                } currentValueLabel: {
+                    Text(remaining)
+                } minimumValueLabel: {
+                    Text(guidance.phaseBadgeZh)
+                } maximumValueLabel: {
+                    Text(endHHmm)
                 }
+                .tint(statusColor)
+            } else if guidance.nextEventDate != nil {
+                Text("\(guidance.phaseBadgeZh)·\(guidance.nextEventLabelZh)\(remaining)")
             } else {
-                Text("\(guidance.phaseBadgeZh) · \(eval.status.localizedTitleZh)")
+                Text("\(eval.shortCode)·\(guidance.phaseBadgeZh)")
             }
         }
     }
+
+    // MARK: - Inline Complication (Concise <= 15 Visual Chars, Never Truncates)
 
     @ViewBuilder
     private var inlineView: some View {
         let eval = entry.evaluation
         let guidance = eval.phaseGuidance
-        let head = "\(eval.shortCode)\(guidance.phaseBadgeZh)"
 
         if eval.calendarStale {
             Text("\(eval.shortCode) 日历待更新")
-        } else if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
-            let rem = MarketFormatters.countdownString(from: entry.date, to: target, includeSeconds: false)
-                .replacingOccurrences(of: " ", with: "")
+        } else {
+            let remaining = compactRemainingString(eval: eval, guidance: guidance)
             if entry.showExchangeLocalTime {
-                let localClock = MarketFormatters.exchangeLocalClockString(
-                    date: entry.date,
-                    marketId: eval.marketId,
-                    exchangeTimeZone: eval.timeZone
-                )
-                .replacingOccurrences(of: " ", with: "")
-                Text("\(head) \(localClock) \(guidance.nextEventLabelZh)\(rem)")
+                let localHHmm = exchangeHHmm(eval: eval)
+                if guidance.nextEventDate != nil {
+                    Text("\(eval.marketId.singleCharTag)\(guidance.phaseBadgeZh) \(localHHmm) \(guidance.nextEventLabelZh)\(remaining)")
+                } else {
+                    Text("\(eval.shortCode)\(guidance.phaseBadgeZh) \(localHHmm)")
+                }
             } else if let first = entry.trackedStocks.first, let snap = validSnapshot(first.snapshot) {
                 let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
                 let chg = MarketFormatters.changeDisplayString(
@@ -184,279 +204,466 @@ public struct MarketCountdownWidgetView: View {
                     isIndex: first.metadata.isIndex,
                     format: compactFmt
                 )
-                Text("\(head) \(guidance.nextEventLabelZh)\(rem) \(compactStockLabel(first.metadata))\(chg)")
+                Text("\(eval.marketId.singleCharTag)\(guidance.phaseBadgeZh)\(remaining) \(compactStockLabel(first.metadata))\(chg)")
+            } else if guidance.nextEventDate != nil {
+                Text("\(eval.shortCode)\(guidance.phaseBadgeZh) \(guidance.nextEventLabelZh)\(remaining)")
             } else {
-                Text("\(head) \(guidance.nextEventLabelZh)\(rem)")
+                Text("\(eval.shortCode) \(guidance.phaseBadgeZh)")
             }
-        } else {
-            Text("\(head) \(eval.status.localizedTitleZh)")
         }
     }
+
+    // MARK: - Rectangular Complication (4 Selectable Zero-Truncation Layouts)
 
     @ViewBuilder
     private var rectangularView: some View {
         let eval = entry.evaluation
         let guidance = eval.phaseGuidance
 
-        VStack(alignment: .leading, spacing: 2) {
-            rectangularHeader(eval: eval, guidance: guidance)
-
-            if entry.trackedStocks.count >= 2 {
-                ForEach(Array(entry.trackedStocks.prefix(2))) { item in
-                    stockRow(item)
+        if eval.calendarStale {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(eval.shortCode)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.orange)
+                    Text("日历待更新")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
                 }
-            } else if entry.trackedStocks.count == 1, let single = entry.trackedStocks.first {
-                secondaryPhaseLineView(eval: eval, guidance: guidance)
-                stockRow(single)
+                Text("覆盖至 \(eval.coverageEnd)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            switch entry.layoutStyle {
+            case .ringStocks:
+                ringStocksRectangular(eval: eval, guidance: guidance)
+            case .splitClockStocks:
+                splitClockStocksRectangular(eval: eval, guidance: guidance)
+            case .timelineBar:
+                timelineBarRectangular(eval: eval, guidance: guidance)
+            case .classicCompact:
+                classicCompactRectangular(eval: eval, guidance: guidance)
+            }
+        }
+    }
+
+    /// Style 1 (Default): Left circular phase ring (phase + remaining + end time) + right digital time & 0–2 stocks.
+    @ViewBuilder
+    private func ringStocksRectangular(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
+        let statusColor = MarketTheme.statusColor(for: eval.status)
+        let localHHmm = exchangeHHmm(eval: eval)
+        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance) ?? "--:--"
+        let remaining = compactRemainingString(eval: eval, guidance: guidance)
+
+        HStack(alignment: .center, spacing: 7) {
+            Gauge(value: eval.ringProgress, in: 0.0...1.0) {
+                Text(endHHmm)
+                    .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            } currentValueLabel: {
+                VStack(spacing: -1) {
+                    Text(guidance.phaseBadgeZh)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(statusColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Text(remaining)
+                        .font(.system(size: 8.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .gaugeStyle(.accessoryCircular)
+            .tint(statusColor)
+            .widgetAccentable()
+            .frame(width: 48, height: 48)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    if entry.showExchangeLocalTime {
+                        Text(localHHmm)
+                            .font(.system(size: 13.5, weight: .bold, design: .rounded).monospacedDigit())
+                            .lineLimit(1)
+                        Text(eval.shortCode)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(statusColor)
+                            .lineLimit(1)
+                    } else {
+                        Text(eval.shortCode)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(statusColor)
+                            .lineLimit(1)
+                        Text("\(guidance.nextEventLabelZh)\(remaining)")
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if shouldRenderStockRows {
+                    if entry.trackedStocks.count >= 2 {
+                        ForEach(Array(entry.trackedStocks.prefix(2))) { item in
+                            compactStockRow(item)
+                        }
+                    } else if let single = entry.trackedStocks.first {
+                        Text("\(guidance.nextEventLabelZh) \(remaining)")
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        compactStockRow(single)
+                    }
+                } else {
+                    Text("\(guidance.nextEventLabelZh) \(remaining)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(compactScheduleHint(eval: eval, guidance: guidance))
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Style 2: Left digital time + market phase + countdown; right 1–2 tracked stocks (or schedule).
+    @ViewBuilder
+    private func splitClockStocksRectangular(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
+        let statusColor = MarketTheme.statusColor(for: eval.status)
+        let localHHmm = exchangeHHmm(eval: eval)
+        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance)
+        let remaining = compactRemainingString(eval: eval, guidance: guidance)
+
+        HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.showExchangeLocalTime ? localHHmm : remaining)
+                    .font(.system(size: 16, weight: .bold, design: .rounded).monospacedDigit())
+                    .widgetAccentable()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                Text("\(eval.marketId.singleCharTag)·\(guidance.phaseBadgeZh)")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
+
+                Text("\(guidance.nextEventLabelZh)\(remaining)")
+                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .frame(width: 58, alignment: .leading)
+
+            Rectangle()
+                .fill(Color.secondary.opacity(0.32))
+                .frame(width: 1)
+                .padding(.vertical, 3)
+
+            VStack(alignment: .leading, spacing: 2) {
+                if shouldRenderStockRows {
+                    ForEach(Array(entry.trackedStocks.prefix(2))) { item in
+                        compactStockRow(item)
+                    }
+                    if entry.trackedStocks.count == 1, let endHHmm {
+                        Text("→\(endHHmm) \(nextBoundaryShortTitle(guidance: guidance))")
+                            .font(.system(size: 9.5).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    if let endHHmm {
+                        Text("→\(endHHmm) \(nextBoundaryShortTitle(guidance: guidance))")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    Text(compactScheduleHint(eval: eval, guidance: guidance))
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                    Text(MarketFormatters.marketTimeZoneShortName(for: eval.marketId, timeZone: eval.timeZone) + "时间")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Style 3: Full-width linear progress bar with crisp single-instance time and compact stock/schedule strip.
+    @ViewBuilder
+    private func timelineBarRectangular(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
+        let statusColor = MarketTheme.statusColor(for: eval.status)
+        let localHHmm = exchangeHHmm(eval: eval)
+        let endHHmm = targetClockHHmm(eval: eval, guidance: guidance)
+        let remaining = compactRemainingString(eval: eval, guidance: guidance)
+
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text("\(eval.shortCode)·\(guidance.phaseBadgeZh)")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(statusColor)
+                    .widgetAccentable()
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if entry.showExchangeLocalTime {
+                    Text(localHHmm)
+                        .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                        .lineLimit(1)
+                } else if let endHHmm {
+                    Text("→\(endHHmm)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(spacing: 5) {
+                ProgressView(value: eval.ringProgress, total: 1.0)
+                    .progressViewStyle(.linear)
+                    .tint(statusColor)
+                Text("\(guidance.nextEventLabelZh)\(remaining)")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .layoutPriority(1)
+            }
+
+            if shouldRenderStockRows {
+                inlineStockStrip(items: Array(entry.trackedStocks.prefix(2)))
             } else {
-                pureClockScheduleLineView(eval: eval)
-                pureClockFooterView(eval: eval)
+                HStack(spacing: 4) {
+                    if let endHHmm {
+                        Text("切段 \(endHHmm)")
+                            .monospacedDigit()
+                        Text("·")
+                    }
+                    Text(compactScheduleHint(eval: eval, guidance: guidance))
+                        .monospacedDigit()
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Style 4: Refined classic compact rows with zero duplicate market/time labels and zero truncation.
     @ViewBuilder
-    private func rectangularHeader(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
-        HStack(spacing: 3) {
-            Text("\(eval.shortCode)·\(guidance.phaseBadgeZh)")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(eval.calendarStale ? .orange : MarketTheme.statusColor(for: eval.status))
-                .widgetAccentable()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .layoutPriority(1)
+    private func classicCompactRectangular(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
+        let statusColor = MarketTheme.statusColor(for: eval.status)
+        let localHHmm = exchangeHHmm(eval: eval)
+        let remaining = compactRemainingString(eval: eval, guidance: guidance)
 
-            if entry.showExchangeLocalTime && !eval.calendarStale {
-                Text(
-                    MarketFormatters.exchangeLocalClockString(
-                        date: entry.date,
-                        marketId: eval.marketId,
-                        exchangeTimeZone: eval.timeZone
-                    )
-                )
-                .font(.system(size: 10.5).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-            }
-
-            Spacer(minLength: 2)
-
-            if eval.calendarStale {
-                Text("待更新")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text("\(eval.shortCode)·\(guidance.phaseBadgeZh)")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(statusColor)
+                    .widgetAccentable()
                     .lineLimit(1)
-            } else if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
-                HStack(spacing: 2) {
-                    Text(guidance.nextEventLabelZh)
+                    .layoutPriority(1)
+
+                if entry.showExchangeLocalTime {
+                    Text(localHHmm)
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 2)
+
+                if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
                     SafeCountdownText(
                         startDate: entry.date,
                         targetDate: target,
-                        pausedFallbackText: MarketFormatters.timeString(
-                            target,
-                            mode: entry.config.displayTimezone,
-                            exchangeTimeZone: eval.timeZone,
-                            includeSeconds: false
-                        ),
+                        pausedFallbackText: remaining,
                         showSeconds: entry.config.showSeconds && target.timeIntervalSince(entry.date) <= 3600,
                         isLuminanceReduced: isLuminanceReduced
                     )
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 }
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .layoutPriority(1)
+            }
+
+            if shouldRenderStockRows {
+                if entry.trackedStocks.count >= 2 {
+                    ForEach(Array(entry.trackedStocks.prefix(2))) { item in
+                        compactStockRow(item)
+                    }
+                } else if let single = entry.trackedStocks.first {
+                    Text("\(guidance.nextEventLabelZh) \(remaining) · \(compactScheduleHint(eval: eval, guidance: guidance))")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                    compactStockRow(single)
+                }
+            } else {
+                Text("\(guidance.nextEventLabelZh) \(remaining)")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .lineLimit(1)
+                Text(compactScheduleHint(eval: eval, guidance: guidance))
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // MARK: - Reusable Subviews
+
     @ViewBuilder
-    private func stockRow(_ item: WatchlistSummaryEntry.ItemSummary) -> some View {
+    private func compactStockRow(_ item: WatchlistSummaryEntry.ItemSummary) -> some View {
         let snap = validSnapshot(item.snapshot)
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             Text(compactStockLabel(item.metadata))
-                .font(.caption2.weight(.semibold))
+                .font(.system(size: 10.5, weight: .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.78)
 
             Spacer(minLength: 2)
 
             if let snap {
                 let trend = trendValue(for: snap)
                 let trendColor = MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention)
+                let effectiveFormat: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
                 let changeText = MarketFormatters.changeDisplayString(
                     snapshot: snap,
                     isIndex: item.metadata.isIndex,
-                    format: entry.changeFormat
+                    format: effectiveFormat
                 )
 
-                if entry.config.showPrice && entry.changeFormat != .both {
-                    Text(MarketFormatters.priceString(snap.price, isIndex: item.metadata.isIndex))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
+                Text("\(MarketTheme.trendSymbol(for: trend))\(changeText)")
+                    .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                    .foregroundStyle(trendColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Text("--")
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
 
+    @ViewBuilder
+    private func inlineStockStrip(items: [WatchlistSummaryEntry.ItemSummary]) -> some View {
+        HStack(spacing: 6) {
+            ForEach(items) { item in
+                let snap = validSnapshot(item.snapshot)
                 HStack(spacing: 2) {
-                    Text(MarketTheme.trendSymbol(for: trend))
-                    Text(changeText)
+                    Text(compactStockLabel(item.metadata))
+                        .fontWeight(.semibold)
+                    if let snap {
+                        let trend = trendValue(for: snap)
+                        let color = MarketTheme.trendColor(for: trend, convention: entry.config.colorConvention)
+                        let compactFmt: ChangeDisplayFormat = (entry.changeFormat == .both) ? .percent : entry.changeFormat
+                        Text(
+                            MarketFormatters.changeDisplayString(
+                                snapshot: snap,
+                                isIndex: item.metadata.isIndex,
+                                format: compactFmt
+                            )
+                        )
+                        .fontWeight(.bold)
+                        .foregroundStyle(color)
+                    } else {
+                        Text("--")
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .font(.caption2.weight(.bold).monospacedDigit())
-                .foregroundStyle(trendColor)
+                .font(.system(size: 10).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
-            } else {
-                Text(entry.config.providerMode == .clockOnly ? "纯时钟" : "--")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
+            Spacer(minLength: 0)
         }
     }
 
-    @ViewBuilder
-    private func secondaryPhaseLineView(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
-        if eval.calendarStale {
-            Text("日历覆盖至 \(eval.coverageEnd)")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
-        } else if let secLabel = guidance.secondaryEventLabelZh, let secDate = guidance.secondaryEventDate {
-            let mode = entry.config.displayTimezone
-            let timeText = MarketFormatters.timeString(secDate, mode: mode, exchangeTimeZone: eval.timeZone)
-            let tzTag = MarketFormatters.timezoneLabel(mode: mode, exchangeTimeZone: eval.timeZone)
-            HStack(spacing: 4) {
-                Text("\(secLabel) \(timeText)")
-                    .monospacedDigit()
-                Spacer(minLength: 2)
-                Text(tzTag)
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        } else {
-            Text(scheduleLine(eval))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+    // MARK: - Formatting & Display Helpers
+
+    private var shouldRenderStockRows: Bool {
+        guard !entry.trackedStocks.isEmpty else { return false }
+        if entry.config.providerMode != .clockOnly {
+            return true
         }
+        return entry.trackedStocks.contains { validSnapshot($0.snapshot) != nil }
     }
 
-    @ViewBuilder
-    private func pureClockScheduleLineView(eval: MarketEvaluation) -> some View {
-        if eval.calendarStale {
-            Text("日历覆盖至 \(eval.coverageEnd)")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-                .lineLimit(1)
-        } else {
-            Text(pureClockScheduleText(eval))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
+    private func exchangeHHmm(eval: MarketEvaluation) -> String {
+        MarketFormatters.timeString(
+            entry.date,
+            mode: .exchange,
+            exchangeTimeZone: eval.timeZone,
+            includeSeconds: false
+        )
     }
 
-    @ViewBuilder
-    private func pureClockFooterView(eval: MarketEvaluation) -> some View {
-        if let progress = eval.phaseProgress, eval.status.isTradingActive, !eval.calendarStale {
-            HStack(spacing: 6) {
-                ProgressView(value: min(max(progress, 0), 1))
-                    .progressViewStyle(.linear)
-                    .tint(MarketTheme.statusColor(for: eval.status))
-                Text(pureClockFooterLabel(eval))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        } else {
-            HStack(spacing: 4) {
-                Text(eval.specialReason ?? (eval.calendarStale ? "请更新日历" : eval.status.localizedTitleZh))
-                    .foregroundStyle(eval.calendarStale ? .orange : .secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 2)
-                Text(MarketFormatters.timezoneLabel(mode: entry.config.displayTimezone, exchangeTimeZone: eval.timeZone))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .font(.system(size: 10))
+    private func targetClockHHmm(eval: MarketEvaluation, guidance: PhaseGuidance) -> String? {
+        guard let target = guidance.nextEventDate ?? eval.primaryCountdownTarget else {
+            return nil
         }
+        return MarketFormatters.timeString(
+            target,
+            mode: entry.showExchangeLocalTime ? .exchange : entry.config.displayTimezone,
+            exchangeTimeZone: eval.timeZone,
+            includeSeconds: false
+        )
     }
 
-    @ViewBuilder
-    private func compactCountdownOrTime(eval: MarketEvaluation, guidance: PhaseGuidance) -> some View {
-        if let target = guidance.nextEventDate ?? eval.primaryCountdownTarget {
-            let delta = target.timeIntervalSince(entry.date)
-            if delta > 0 && delta <= 3600 && !isLuminanceReduced && entry.config.showSeconds {
-                SafeCountdownText(
-                    startDate: entry.date,
-                    targetDate: target,
-                    pausedFallbackText: MarketFormatters.countdownString(from: entry.date, to: target, includeSeconds: false),
-                    showSeconds: true,
-                    isLuminanceReduced: isLuminanceReduced
-                )
-            } else {
-                Text(MarketFormatters.countdownString(from: entry.date, to: target, includeSeconds: false))
-            }
-        } else {
-            Text("--")
+    private func compactRemainingString(eval: MarketEvaluation, guidance: PhaseGuidance) -> String {
+        guard let target = guidance.nextEventDate ?? eval.primaryCountdownTarget else {
+            return "--"
         }
+        return MarketFormatters.compactCountdownString(from: entry.date, to: target)
     }
 
-    private func scheduleLine(_ eval: MarketEvaluation) -> String {
-        let mode = entry.config.displayTimezone
-        if let open = eval.nextRegularOpen, let close = eval.finalRegularClose, close > open {
-            let o = MarketFormatters.timeString(open, mode: mode, exchangeTimeZone: eval.timeZone)
-            let c = MarketFormatters.timeString(close, mode: mode, exchangeTimeZone: eval.timeZone)
-            return "开 \(o) · 收 \(c)"
+    private func nextBoundaryShortTitle(guidance: PhaseGuidance) -> String {
+        let label = guidance.nextEventLabelZh
+        if label.hasPrefix("距") && label.count > 1 {
+            return String(label.dropFirst())
         }
-        if let target = eval.primaryCountdownTarget {
-            let t = MarketFormatters.dateTimeShortString(target, mode: mode, exchangeTimeZone: eval.timeZone)
-            return "\(eval.phaseGuidance.nextEventLabelZh) \(t)"
-        }
-        return eval.specialReason ?? MarketFormatters.timezoneLabel(mode: mode, exchangeTimeZone: eval.timeZone)
+        return label
     }
 
-    private func pureClockScheduleText(_ eval: MarketEvaluation) -> String {
-        let mode = entry.config.displayTimezone
-        if let lunch = eval.daySessions.first(where: { $0.type == .lunchBreak }),
-           let firstReg = eval.daySessions.first(where: { $0.type.isRegularSession }),
-           let lastReg = eval.daySessions.last(where: { $0.type.isRegularSession }) {
-            let s1 = MarketFormatters.timeString(firstReg.start, mode: mode, exchangeTimeZone: eval.timeZone)
-            let l1 = MarketFormatters.timeString(lunch.start, mode: mode, exchangeTimeZone: eval.timeZone)
-            let l2 = MarketFormatters.timeString(lunch.end, mode: mode, exchangeTimeZone: eval.timeZone)
-            let e2 = MarketFormatters.timeString(lastReg.end, mode: mode, exchangeTimeZone: eval.timeZone)
-            return "\(s1)-\(l1) · \(l2)-\(e2)"
+    private func compactScheduleHint(eval: MarketEvaluation, guidance: PhaseGuidance) -> String {
+        let mode: TimezoneDisplayMode = entry.showExchangeLocalTime ? .exchange : entry.config.displayTimezone
+        if let secLabel = guidance.secondaryEventLabelZh, let secDate = guidance.secondaryEventDate {
+            let t = MarketFormatters.timeString(secDate, mode: mode, exchangeTimeZone: eval.timeZone)
+            return "\(secLabel) \(t)"
         }
         if let firstReg = eval.daySessions.first(where: { $0.type.isRegularSession }),
            let lastReg = eval.daySessions.last(where: { $0.type.isRegularSession }) {
             let o = MarketFormatters.timeString(firstReg.start, mode: mode, exchangeTimeZone: eval.timeZone)
             let c = MarketFormatters.timeString(lastReg.end, mode: mode, exchangeTimeZone: eval.timeZone)
-            if eval.marketId == .xnas && eval.daySessions.contains(where: { $0.type == .overnight }) {
-                return "正盘 \(o)–\(c) · 含夜盘"
-            }
             return "正盘 \(o)–\(c)"
         }
         if let nextOpen = eval.nextRegularOpen {
             let t = MarketFormatters.dateTimeShortString(nextOpen, mode: mode, exchangeTimeZone: eval.timeZone)
-            return "下次开盘 \(t)"
+            return "开盘 \(t)"
         }
         return eval.specialReason ?? eval.status.localizedTitleZh
-    }
-
-    private func pureClockFooterLabel(_ eval: MarketEvaluation) -> String {
-        if eval.earlyClose {
-            return "提前收盘"
-        }
-        if eval.specialSchedule, let reason = eval.specialReason, !reason.isEmpty {
-            return reason
-        }
-        return MarketFormatters.timezoneLabel(mode: entry.config.displayTimezone, exchangeTimeZone: eval.timeZone)
     }
 
     private func validSnapshot(_ snap: QuoteSnapshot?) -> QuoteSnapshot? {

@@ -410,4 +410,14 @@ final class MarketUITests: XCTestCase {
         assertBodyBuilds(amountView)
         assertBodyBuilds(bothView)
     }
+
+    func testCompactCountdownFormatting() throws {
+        let now = try isoDate("2026-12-07T08:04:00Z")
+        XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(56 * 60)), "56m")
+        XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(85 * 60)), "1h25")
+        XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(12 * 3600)), "12h")
+        XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(51 * 3600)), "2d3h")
+        XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now.addingTimeInterval(20)), "<1m")
+        XCTAssertEqual(MarketFormatters.compactCountdownString(from: now, to: now), "0m")
+    }
 }

@@ -60,6 +60,7 @@ EXPECTED_MARKETCORE_TYPES = {
     "SessionEngine",
     "PhaseGuidance",
     "ChangeDisplayFormat",
+    "ComplicationStyle",
     "QuoteSanitizer",
     "QuoteCacheStore",
     "QuoteProvider",
@@ -643,12 +644,14 @@ def check_public_api_cross_reference(repo_root: Path) -> tuple[list[str], dict[s
         (core_dir, "SessionEngine", "relaySorted("),
         (core_dir, "SessionEngine", "includeOvernight"),
         (core_dir, "MarketEvaluation", "phaseGuidance"),
+        (core_dir, "MarketEvaluation", "ringProgress"),
         (core_dir, "QuoteProviderFactory", "makeProvider("),
         (core_dir, "DeepLinkRoute", "parse("),
         (core_dir, "DiagnosticLogger", "exportSanitizedText("),
         (core_dir, "MarketReminderScheduler", "syncReminders("),
         (ui_dir, "MarketTheme", "trendColor("),
         (ui_dir, "MarketFormatters", "countdownString("),
+        (ui_dir, "MarketFormatters", "compactCountdownString("),
         (ui_dir, "MarketFormatters", "exchangeLocalClockString("),
         (ui_dir, "MarketFormatters", "changeDisplayString("),
         (ui_dir, "SafeCountdownText", "init("),
@@ -744,14 +747,14 @@ def check_project_and_bundle_alignment(repo_root: Path) -> list[str]:
         return errors
 
     version_str = version_path.read_text(encoding="utf-8").strip()
-    if version_str != "1.1.1":
-        errors.append(f"VERSION must be '1.1.1', got {version_str!r}")
+    if version_str != "1.2.0":
+        errors.append(f"VERSION must be '1.2.0', got {version_str!r}")
 
     xcconfig_text = xcconfig_path.read_text(encoding="utf-8")
     for expected_line in (
         "MW_BUNDLE_ID_PREFIX = com.marketwrist",
         f"MW_MARKETING_VERSION = {version_str}",
-        "MW_BUILD_NUMBER = 3",
+        "MW_BUILD_NUMBER = 4",
         '#include? "LocalSigning.xcconfig"',
     ):
         if expected_line not in xcconfig_text:

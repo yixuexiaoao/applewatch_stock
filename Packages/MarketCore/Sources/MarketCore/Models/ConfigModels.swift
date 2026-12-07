@@ -58,6 +58,38 @@ public enum ChangeDisplayFormat: String, CaseIterable, Codable, Sendable, Hashab
     }
 }
 
+/// Visual layout preset for watchOS complications across rectangular, circular, and corner slots.
+public enum ComplicationStyle: String, CaseIterable, Codable, Sendable, Hashable {
+    case ringStocks = "RING_STOCKS"
+    case splitClockStocks = "SPLIT_CLOCK_STOCKS"
+    case timelineBar = "TIMELINE_BAR"
+    case classicCompact = "CLASSIC_COMPACT"
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        self = ComplicationStyle(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()) ?? .ringStocks
+    }
+
+    public var localizedTitleZh: String {
+        switch self {
+        case .ringStocks: return "圆环+自选"
+        case .splitClockStocks: return "左时钟右自选"
+        case .timelineBar: return "时段进度条"
+        case .classicCompact: return "经典紧凑"
+        }
+    }
+
+    public var shortDescriptionZh: String {
+        switch self {
+        case .ringStocks: return "左侧圆环显示时段与结束时间，右侧显示当地时间与自选"
+        case .splitClockStocks: return "左侧大号数字时间与倒计时，右侧展示自选涨跌"
+        case .timelineBar: return "顶栏时间、中栏阶段进度条、底栏股票速览"
+        case .classicCompact: return "去冗余经典行排布，信息简洁完整不截断"
+        }
+    }
+}
+
 /// Quote data source mode configured by the user.
 public enum ProviderMode: String, CaseIterable, Codable, Sendable, Hashable {
     case clockOnly = "CLOCK_ONLY"
@@ -149,6 +181,7 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
     public var complicationStocks: [InstrumentID]
     public var complicationChangeFormat: ChangeDisplayFormat
     public var complicationShowExchangeTime: Bool
+    public var complicationStyle: ComplicationStyle
 
     public init(
         schemaVersion: Int = UserConfig.currentSchemaVersion,
@@ -178,7 +211,8 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
             InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "NVDA")
         ],
         complicationChangeFormat: ChangeDisplayFormat = .percent,
-        complicationShowExchangeTime: Bool = true
+        complicationShowExchangeTime: Bool = true,
+        complicationStyle: ComplicationStyle = .ringStocks
     ) {
         self.schemaVersion = schemaVersion
         self.revision = revision
@@ -205,6 +239,7 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         self.complicationStocks = complicationStocks
         self.complicationChangeFormat = complicationChangeFormat
         self.complicationShowExchangeTime = complicationShowExchangeTime
+        self.complicationStyle = complicationStyle
     }
 
     public static let `default` = UserConfig()
@@ -235,6 +270,7 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         case complicationStocks
         case complicationChangeFormat
         case complicationShowExchangeTime
+        case complicationStyle
     }
 
     /// Fault-tolerant decoder preserving defaults for fields missing in older schema payloads.
@@ -267,6 +303,7 @@ public struct UserConfig: Codable, Sendable, Equatable, Hashable {
         self.complicationStocks = try c.decodeIfPresent([InstrumentID].self, forKey: .complicationStocks) ?? defaults.complicationStocks
         self.complicationChangeFormat = try c.decodeIfPresent(ChangeDisplayFormat.self, forKey: .complicationChangeFormat) ?? defaults.complicationChangeFormat
         self.complicationShowExchangeTime = try c.decodeIfPresent(Bool.self, forKey: .complicationShowExchangeTime) ?? defaults.complicationShowExchangeTime
+        self.complicationStyle = try c.decodeIfPresent(ComplicationStyle.self, forKey: .complicationStyle) ?? defaults.complicationStyle
     }
 }
 
