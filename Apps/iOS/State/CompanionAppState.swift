@@ -1102,7 +1102,7 @@ public final class CompanionAppState: ObservableObject {
     private func deduplicatedTrackedIDs() -> [InstrumentID] {
         var seen = Set<InstrumentID>()
         var result: [InstrumentID] = []
-        for id in config.indexList + config.watchlist {
+        for id in config.complicationStocks + config.indexList + config.watchlist {
             if seen.insert(id).inserted {
                 result.append(id)
             }

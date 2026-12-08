@@ -4,6 +4,37 @@
 
 ---
 
+## [1.3.2] - 2026-12-08
+
+### 修复
+
+- **修复本地开收盘提醒触发器缺失时区导致提前/错位触发的严重问题**：
+  - 在 [MarketReminderScheduler.swift](Packages/MarketCore/Sources/MarketCore/Runtime/MarketReminderScheduler.swift) 中为 `SystemReminderNotificationClient` 新增并启用 `triggerDateComponents(for:)`，使用 Gregorian GMT 日历提取完整 `[.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second]` 并显式保留 GMT 时区，彻底避免 `UNCalendarNotificationTrigger` 因 `timeZone == nil` 按设备本地时区解析而导致北京时间（UTC+8）提前 8 小时触发的缺陷。
+- **修复 1Panel 服务端 `UserConfig` 同步丢失 v1.1/v1.2 表盘复杂功能与夜盘配置**：
+  - 在 [Server/app/models.py](Server/app/models.py) 中补齐 `ChangeDisplayFormat`、`ComplicationStyle` 枚举及 `UserConfig` 的 7 个缺失字段（`usIncludeOvernight`、`complicationMarket`、`complicationStockCount` 边界钳制 `0...2`、`complicationStocks` 格式校验、`complicationChangeFormat`、`complicationShowExchangeTime`、`complicationStyle`），防止 `PUT /v1/config` 时静默丢弃复杂功能与夜盘设置。
+  - 在 [Server/app/calendars.py](Server/app/calendars.py) 与 [Server/app/main.py](Server/app/main.py) 中为 `CalendarService.evaluate_single` / `evaluate_all` 及 `GET /v1/markets` 透传 `include_overnight` 参数；在 `GET /v1/snapshot/widget` 中遵循服务端持久化的 `cfg.usIncludeOvernight` 并优先拉取 `cfg.complicationStocks` 行情。
+- **修复行情直连拉取潜在崩溃与单标的解码异常扩散**：
+  - 在 [QuoteProvider.swift](Packages/MarketCore/Sources/MarketCore/Quotes/QuoteProvider.swift) 中修复 `TwelveDataQuoteProvider.fetchQuotes` 遇到重复 `providerSymbol` 时的字典键冲突崩溃，按原顺序去重请求符号；为 TwelveData 与 Finnhub 补全 `URLError` → `QuoteProviderError.networkError` 包装、`503` → `.serviceUnavailable` 映射及 TwelveData 多标响应内 `401/403` 鉴权识别。
+  - 修复 `FinnhubQuoteProvider.fetchQuotes` 在单个标的响应 JSON 异常时直接中断整批拉取的问题（改为跳过无效标的继续拉取其余标的）；同步在 [Server/app/quotes.py](Server/app/quotes.py) 补齐 TwelveData 多标响应 `401/403` 错误映射。
+- **修复 Watch / iOS 前台行情轮询遗漏表盘自选股与 iOS 设置同步细节**：
+  - 在 [WatchAppState.swift](Apps/Watch/State/WatchAppState.swift) 的 `trackedMetadataList()` 与 [CompanionAppState.swift](Apps/iOS/State/CompanionAppState.swift) 的 `deduplicatedTrackedIDs()` 中纳入 `config.complicationStocks`，确保表盘展示的自选股即使不在常规列表也会参与轮询刷新。
+  - 在 [SettingsView.swift](Apps/iOS/Views/SettingsView.swift) 补齐“表盘风格”选择器及说明文字，并在服务端地址发生跨端同步变更时自动刷新输入框显示。
+
+### 验证
+
+> 以下验证均在本机 Windows 环境实际执行并观察到通过输出：
+
+- **脚本语法与日历双目录校验**：Git Bash `bash -n Scripts/package_unsigned_ipa.sh` 通过；`.venv\Scripts\python.exe Scripts/validate_calendars.py --require-tzdata` 退出码 0（5 份市场日历 SHA-256 校验通过且双目录字节一致）。
+- **静态交叉校验**：`.venv\Scripts\python.exe Scripts/verify_swift_static.py` 退出码 0（51 个 Swift 文件语法与括号平衡、0 违规、0 敏感信息泄露，`VERSION` 1.3.2 / `Base.xcconfig` Build 7 对齐）。
+- **Python 与服务端回归测试**：`.venv\Scripts\python.exe -m pytest Tests/Python Server/tests -v` 共 **28 passed**（含新增 `test_config_preserves_v1_2_complication_and_overnight_fields` 覆盖服务端 7 字段持久化、`complicationStockCount` 钳制、非法 `complicationStocks` 校验及 `/v1/markets?include_overnight=true` 与 `/v1/snapshot/widget`）。
+
+### 待 CI 与真机实测项
+
+- **GitHub Actions macOS Runner（`main` 及 `v1.3.2` Release）**：`swift test`（含新增 `testSystemReminderTriggerDateComponentsPreserveGMTTimeZone` 与 `testTwelveDataDuplicateProviderSymbolAndFinnhubSingleSymbolDecodeResilience` 单测）、Xcode iOS/watchOS 模拟器编译、真机无签归档、IPA 打包及 GitHub Release `v1.3.2` 发布。
+- **真机实测**：Apple Watch 与 iPhone 端本地提醒到点触发时间准确性、Mode B 服务端配置全字段双向同步与表盘自选股前台自动刷新表现（Windows 无真机环境）。
+
+---
+
 ## [1.3.1] - 2026-12-08
 
 ### 修复

@@ -438,8 +438,12 @@ public final class TwelveDataQuoteProvider: QuoteProvider, @unchecked Sendable {
 
         var results: [QuoteSnapshot] = []
         for chunk in instruments.chunked(into: 8) {
-            let symbolMap = Dictionary(uniqueKeysWithValues: chunk.map { ($0.providerSymbol(for: "twelveData"), $0) })
-            let symbolsParam = chunk.map { $0.providerSymbol(for: "twelveData") }.joined(separator: ",")
+            let pairs = chunk.map { ($0.providerSymbol(for: "twelveData"), $0) }
+            let symbolMap = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+            var seenSymbols = Set<String>()
+            let symbolsParam = pairs.compactMap { sym, _ in
+                seenSymbols.insert(sym).inserted ? sym : nil
+            }.joined(separator: ",")
 
             var components = URLComponents(url: baseURL.appendingPathComponent("quote"), resolvingAgainstBaseURL: false)
             components?.queryItems = [
@@ -454,12 +458,22 @@ public final class TwelveDataQuoteProvider: QuoteProvider, @unchecked Sendable {
             request.httpMethod = "GET"
             request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-            let (data, response) = try await urlSession.data(for: request)
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await urlSession.data(for: request)
+            } catch {
+                throw QuoteProviderError.networkError(error.localizedDescription)
+            }
+
             guard let http = response as? HTTPURLResponse else {
                 throw QuoteProviderError.invalidResponse("Non-HTTP response")
             }
             if http.statusCode == 429 {
                 throw QuoteProviderError.rateLimited(retryAfterSeconds: QuoteHTTPUtils.parseRetryAfter(http: http, apiError: nil))
+            }
+            if http.statusCode == 503 {
+                throw QuoteProviderError.serviceUnavailable(retryAfterSeconds: QuoteHTTPUtils.parseRetryAfter(http: http, apiError: nil))
             }
             if http.statusCode == 401 || http.statusCode == 403 {
                 throw QuoteProviderError.unauthorized
@@ -503,6 +517,9 @@ public final class TwelveDataQuoteProvider: QuoteProvider, @unchecked Sendable {
             for (symbolKey, item) in multi {
                 if item.code == 429 {
                     throw QuoteProviderError.rateLimited(retryAfterSeconds: nil)
+                }
+                if item.code == 401 || item.code == 403 {
+                    throw QuoteProviderError.unauthorized
                 }
                 guard let meta = symbolMap[symbolKey] else { continue }
                 if let snap = item.toSnapshot(metadata: meta, receivedAt: receivedAt, providerID: providerID) {
@@ -567,19 +584,29 @@ public final class FinnhubQuoteProvider: QuoteProvider, @unchecked Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue(apiKey, forHTTPHeaderField: "X-Finnhub-Token")
 
-            let (data, response) = try await urlSession.data(for: request)
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await urlSession.data(for: request)
+            } catch {
+                throw QuoteProviderError.networkError(error.localizedDescription)
+            }
+
             guard let http = response as? HTTPURLResponse else {
                 throw QuoteProviderError.invalidResponse("Non-HTTP response")
             }
             if http.statusCode == 429 {
                 throw QuoteProviderError.rateLimited(retryAfterSeconds: QuoteHTTPUtils.parseRetryAfter(http: http, apiError: nil))
             }
+            if http.statusCode == 503 {
+                throw QuoteProviderError.serviceUnavailable(retryAfterSeconds: QuoteHTTPUtils.parseRetryAfter(http: http, apiError: nil))
+            }
             if http.statusCode == 401 || http.statusCode == 403 {
                 throw QuoteProviderError.unauthorized
             }
             guard (200...299).contains(http.statusCode) else { continue }
 
-            let payload = try JSONDecoder().decode(FinnhubQuoteResponse.self, from: data)
+            guard let payload = try? JSONDecoder().decode(FinnhubQuoteResponse.self, from: data) else { continue }
             let timestamp: Date? = (payload.t ?? 0) > 0 ? Date(timeIntervalSince1970: TimeInterval(payload.t ?? 0)) : nil
             let raw = RawQuotePayload(
                 instrumentID: meta.id,

@@ -224,6 +224,26 @@ final class ConfigAndRuntimeTests: XCTestCase {
         XCTAssertEqual(scheduled.count, 48)
         XCTAssertTrue(scheduled.allSatisfy { $0.fireDate > now })
     }
+
+    func testSystemReminderTriggerDateComponentsPreserveGMTTimeZone() throws {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        let fireDate = try XCTUnwrap(formatter.date(from: "2026-12-08T14:30:00Z"))
+
+        let comps = SystemReminderNotificationClient.triggerDateComponents(for: fireDate)
+        XCTAssertEqual(comps.timeZone?.secondsFromGMT(for: fireDate), 0)
+        XCTAssertEqual(comps.year, 2026)
+        XCTAssertEqual(comps.month, 12)
+        XCTAssertEqual(comps.day, 8)
+        XCTAssertEqual(comps.hour, 14)
+        XCTAssertEqual(comps.minute, 30)
+        XCTAssertEqual(comps.second, 0)
+
+        var localCalendar = Calendar(identifier: .gregorian)
+        localCalendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let reconstructed = try XCTUnwrap(localCalendar.date(from: comps))
+        XCTAssertEqual(reconstructed.timeIntervalSince1970, fireDate.timeIntervalSince1970, accuracy: 1.0)
+    }
 }
 
 private actor MockReminderClient: ReminderNotificationClient {

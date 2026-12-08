@@ -287,6 +287,108 @@ final class QuoteAndSanitizerTests: XCTestCase {
             XCTAssertEqual(error, .notModified)
         }
     }
+
+    func testTwelveDataDuplicateProviderSymbolAndFinnhubSingleSymbolDecodeResilience() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockQuoteURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let clock = FixedClock(now: Date(timeIntervalSince1970: 1_796_650_000))
+
+        let dupA = InstrumentMetadata(
+            id: try InstrumentID(parsing: "XNAS:STOCK:AAPL"),
+            displayNameZh: "苹果A",
+            displayNameEn: "Apple A",
+            marketId: .xnas,
+            currency: "USD",
+            isIndex: false,
+            defaultProviderSymbols: ["twelveData": "AAPL"]
+        )
+        let dupB = InstrumentMetadata(
+            id: try InstrumentID(parsing: "XNYS:STOCK:AAPL"),
+            displayNameZh: "苹果B",
+            displayNameEn: "Apple B",
+            marketId: .xnas,
+            currency: "USD",
+            isIndex: false,
+            defaultProviderSymbols: ["twelveData": "AAPL"]
+        )
+
+        let tdProvider = TwelveDataQuoteProvider(
+            apiKey: "placeholder-td-key",
+            baseURL: URL(string: "https://example.invalid")!,
+            urlSession: session
+        )
+
+        // Duplicate provider symbols must not crash and must deduplicate query symbols
+        MockQuoteURLProtocol.setHandler { request in
+            let query = request.url?.query ?? ""
+            XCTAssertTrue(query.contains("symbol=AAPL"))
+            XCTAssertFalse(query.contains("AAPL,AAPL"))
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            let body = """
+            {
+              "currency": "USD",
+              "timestamp": 1796649990,
+              "close": "243.25",
+              "previous_close": "240.00"
+            }
+            """
+            return (response, Data(body.utf8))
+        }
+        let tdQuotes = try await tdProvider.fetchQuotes(for: [dupA, dupB], clock: clock)
+        XCTAssertEqual(tdQuotes.count, 1)
+        XCTAssertEqual(tdQuotes.first?.instrumentID, dupA.id)
+
+        // Network failure maps to QuoteProviderError.networkError
+        MockQuoteURLProtocol.setHandler { _ in
+            throw URLError(.timedOut)
+        }
+        do {
+            _ = try await tdProvider.fetchQuotes(for: [dupA], clock: clock)
+            XCTFail("Expected networkError")
+        } catch QuoteProviderError.networkError {
+            // Expected
+        }
+
+        // HTTP 503 maps to QuoteProviderError.serviceUnavailable
+        MockQuoteURLProtocol.setHandler { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 503,
+                httpVersion: nil,
+                headerFields: ["Retry-After": "12"]
+            )!
+            return (response, Data())
+        }
+        do {
+            _ = try await tdProvider.fetchQuotes(for: [dupA], clock: clock)
+            XCTFail("Expected serviceUnavailable")
+        } catch let error as QuoteProviderError {
+            XCTAssertEqual(error, .serviceUnavailable(retryAfterSeconds: 12))
+        }
+
+        // Finnhub: malformed JSON for one ticker skips only that ticker instead of failing whole batch
+        let nvda = try XCTUnwrap(DefaultCatalog.metadata(for: InstrumentID(venueMIC: "XNAS", type: .stock, symbol: "NVDA")))
+        let fhProvider = FinnhubQuoteProvider(
+            apiKey: "placeholder-fh-key",
+            baseURL: URL(string: "https://example.invalid")!,
+            urlSession: session
+        )
+        MockQuoteURLProtocol.setHandler { request in
+            let query = request.url?.query ?? ""
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if query.contains("symbol=AAPL") {
+                return (response, Data("{invalid-json".utf8))
+            }
+            let body = """
+            {"c": 144.0, "pc": 140.0, "d": 4.0, "dp": 2.857, "h": 145.0, "l": 139.5, "t": 1796649995}
+            """
+            return (response, Data(body.utf8))
+        }
+        let fhQuotes = try await fhProvider.fetchQuotes(for: [dupA, nvda], clock: clock)
+        XCTAssertEqual(fhQuotes.count, 1)
+        XCTAssertEqual(fhQuotes.first?.instrumentID, nvda.id)
+    }
 }
 
 private final class MockQuoteURLProtocol: URLProtocol, @unchecked Sendable {

@@ -799,14 +799,24 @@ class CalendarService:
         return filtered, filtered_sha, f'"{filtered_sha}"'
 
     def evaluate_single(
-        self, market_id: MarketID, evaluated_at: dt.datetime | None = None
+        self,
+        market_id: MarketID,
+        evaluated_at: dt.datetime | None = None,
+        *,
+        include_overnight: bool = False,
     ) -> MarketEvaluation:
-        return evaluate_market(self.get_calendar(market_id), evaluated_at=evaluated_at)
+        return evaluate_market(
+            self.get_calendar(market_id),
+            evaluated_at=evaluated_at,
+            include_overnight=include_overnight,
+        )
 
     def evaluate_all(
         self,
         evaluated_at: dt.datetime | None = None,
         market_ids: list[MarketID] | None = None,
+        *,
+        include_overnight: bool = False,
     ) -> list[MarketEvaluation]:
         now_utc = (
             evaluated_at.astimezone(dt.timezone.utc)
@@ -819,7 +829,11 @@ class CalendarService:
         )
         targets = market_ids if market_ids is not None else list(_MARKET_DEFAULT_ORDER.keys())
         evaluations = [
-            evaluate_market(self._calendars[m], evaluated_at=now_utc)
+            evaluate_market(
+                self._calendars[m],
+                evaluated_at=now_utc,
+                include_overnight=include_overnight,
+            )
             for m in targets
             if m in self._calendars
         ]

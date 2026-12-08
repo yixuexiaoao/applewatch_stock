@@ -706,7 +706,7 @@ public final class WatchAppState: ObservableObject {
     private func trackedMetadataList() -> [InstrumentMetadata] {
         var result: [InstrumentMetadata] = []
         var seen = Set<InstrumentID>()
-        let orderedIDs = config.watchlist + config.indexList + DefaultCatalog.defaultIndices.map(\.id)
+        let orderedIDs = config.complicationStocks + config.watchlist + config.indexList + DefaultCatalog.defaultIndices.map(\.id)
         for id in orderedIDs where seen.insert(id).inserted {
             result.append(metadata(for: id))
         }

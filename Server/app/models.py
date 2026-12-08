@@ -115,6 +115,19 @@ class ProviderMode(str, Enum):
     FINNHUB = "FINNHUB"
 
 
+class ChangeDisplayFormat(str, Enum):
+    PERCENT = "PERCENT"
+    AMOUNT = "AMOUNT"
+    BOTH = "BOTH"
+
+
+class ComplicationStyle(str, Enum):
+    RING_STOCKS = "RING_STOCKS"
+    SPLIT_CLOCK_STOCKS = "SPLIT_CLOCK_STOCKS"
+    TIMELINE_BAR = "TIMELINE_BAR"
+    CLASSIC_COMPACT = "CLASSIC_COMPACT"
+
+
 class APIModel(BaseModel):
     """Base model with standard JSON serialization options."""
 
@@ -424,13 +437,30 @@ class UserConfig(APIModel):
     providerMode: ProviderMode = ProviderMode.CLOCK_ONLY
     serverBaseURL: str | None = None
     lowDataModeAware: bool = True
+    usIncludeOvernight: bool = True
+    complicationMarket: MarketID = MarketID.XNAS
+    complicationStockCount: int = 2
+    complicationStocks: list[str] = Field(
+        default_factory=lambda: [
+            "XNAS:STOCK:AAPL",
+            "XNAS:STOCK:NVDA",
+        ]
+    )
+    complicationChangeFormat: ChangeDisplayFormat = ChangeDisplayFormat.PERCENT
+    complicationShowExchangeTime: bool = True
+    complicationStyle: ComplicationStyle = ComplicationStyle.RING_STOCKS
 
     @field_validator("revision")
     @classmethod
     def _min_revision(cls, value: int) -> int:
         return max(1, value)
 
-    @field_validator("watchlist", "indexList")
+    @field_validator("complicationStockCount")
+    @classmethod
+    def _clamp_complication_stock_count(cls, value: int) -> int:
+        return max(0, min(2, value))
+
+    @field_validator("watchlist", "indexList", "complicationStocks")
     @classmethod
     def _validate_instrument_lists(cls, items: list[str]) -> list[str]:
         seen: set[str] = set()

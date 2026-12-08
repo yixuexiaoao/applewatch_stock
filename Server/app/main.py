@@ -385,11 +385,15 @@ def create_app(
     @fastapi_app.get("/v1/markets", response_model=MarketsResponse)
     async def get_markets(
         at: str | None = Query(default=None),
+        include_overnight: bool = Query(default=False),
         _auth: AuthContext = Depends(require_read),
     ) -> MarketsResponse:
         assert container.calendars is not None
         evaluated_at = _parse_iso_query_datetime(at) or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
-        evaluations = container.calendars.evaluate_all(evaluated_at=evaluated_at)
+        evaluations = container.calendars.evaluate_all(
+            evaluated_at=evaluated_at,
+            include_overnight=include_overnight,
+        )
         return MarketsResponse(evaluatedAt=evaluated_at, markets=evaluations)
 
     @fastapi_app.get("/v1/calendars/{market}")
@@ -474,7 +478,11 @@ def create_app(
         else:
             target_markets = list(cfg.selectedMarkets)
 
-        evaluations = container.calendars.evaluate_all(evaluated_at=now_utc, market_ids=target_markets)
+        evaluations = container.calendars.evaluate_all(
+            evaluated_at=now_utc,
+            market_ids=target_markets,
+            include_overnight=cfg.usIncludeOvernight,
+        )
         market_summaries = [
             WidgetMarketSummary(
                 marketId=ev.marketId,
@@ -493,7 +501,7 @@ def create_app(
             inst_ids = [s.strip() for s in instruments.split(",") if s.strip()]
         else:
             # Keep default widget snapshot compact (<= 10 symbols) and well under 64KB.
-            combined = list(dict.fromkeys([*cfg.indexList[:5], *cfg.watchlist[:5]]))
+            combined = list(dict.fromkeys([*cfg.complicationStocks[:2], *cfg.indexList[:5], *cfg.watchlist[:5]]))
             inst_ids = combined[:10]
 
         batch = await container.quotes.get_quotes_batch(inst_ids, now_utc=now_utc)

@@ -798,6 +798,8 @@ class QuoteService:
                         continue
                     if item.get("code") == 429:
                         raise _UpstreamRateLimitError(_parse_retry_after_header(resp.headers))
+                    if item.get("code") in (401, 403):
+                        raise AppError(503, "UPSTREAM_AUTH_FAILED", "Upstream quote provider authentication failed")
                     meta = symbol_to_meta.get(sym_key)
                     if meta is None:
                         continue

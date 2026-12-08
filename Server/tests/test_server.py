@@ -816,3 +816,103 @@ def test_nasdaq_23_5_overnight_pause_and_start_time() -> None:
     assert open_eval.status == MarketStatus.OVERNIGHT
     assert open_eval.tradeDate == "2026-12-08"
     assert open_eval.currentPhaseEnd == dt.datetime(2026, 12, 8, 9, 0, tzinfo=dt.timezone.utc)
+
+
+def test_config_preserves_v1_2_complication_and_overnight_fields(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path, provider_mode="demo_preview")
+    app = create_app(settings)
+    with TestClient(app) as client:
+        r_get = client.get("/v1/config", headers=_auth_header(READ_TOKEN))
+        assert r_get.status_code == 200
+        etag = r_get.headers["ETag"]
+        cfg = r_get.json()
+
+        cfg.update(
+            {
+                "usIncludeOvernight": False,
+                "complicationMarket": "XHKG",
+                "complicationStockCount": 1,
+                "complicationStocks": ["XHKG:STOCK:0700.HK", "XSHG:STOCK:600519"],
+                "complicationChangeFormat": "BOTH",
+                "complicationShowExchangeTime": False,
+                "complicationStyle": "SPLIT_CLOCK_STOCKS",
+            }
+        )
+        r_put = client.put(
+            "/v1/config",
+            json=cfg,
+            headers={**_auth_header(WRITE_TOKEN), "If-Match": etag},
+        )
+        assert r_put.status_code == 200
+        saved = r_put.json()
+        etag2 = r_put.headers["ETag"]
+        assert saved["usIncludeOvernight"] is False
+        assert saved["complicationMarket"] == "XHKG"
+        assert saved["complicationStockCount"] == 1
+        assert saved["complicationStocks"] == ["XHKG:STOCK:0700.HK", "XSHG:STOCK:600519"]
+        assert saved["complicationChangeFormat"] == "BOTH"
+        assert saved["complicationShowExchangeTime"] is False
+        assert saved["complicationStyle"] == "SPLIT_CLOCK_STOCKS"
+
+        # Clamp complicationStockCount bounds (99 -> 2)
+        saved["complicationStockCount"] = 99
+        r_clamp = client.put(
+            "/v1/config",
+            json=saved,
+            headers={**_auth_header(WRITE_TOKEN), "If-Match": etag2},
+        )
+        assert r_clamp.status_code == 200
+        assert r_clamp.json()["complicationStockCount"] == 2
+        etag3 = r_clamp.headers["ETag"]
+
+        # Reject invalid InstrumentID in complicationStocks with 422 VALIDATION_ERROR
+        bad_cfg = dict(r_clamp.json())
+        bad_cfg["complicationStocks"] = ["INVALID_ID"]
+        r_bad = client.put(
+            "/v1/config",
+            json=bad_cfg,
+            headers={**_auth_header(WRITE_TOKEN), "If-Match": etag3},
+        )
+        assert r_bad.status_code == 422
+        _assert_error_shape(r_bad.json(), expected_code="VALIDATION_ERROR")
+
+        # Verify /v1/markets?include_overnight=true exposes 20:00-21:00 ET pause & 21:00 ET overnight
+        r_pause = client.get(
+            "/v1/markets",
+            params={"at": "2026-12-08T01:30:00Z", "include_overnight": "true"},
+            headers=_auth_header(READ_TOKEN),
+        )
+        assert r_pause.status_code == 200
+        xnas_pause = next(m for m in r_pause.json()["markets"] if m["marketId"] == "XNAS")
+        assert xnas_pause["status"] == "CLOSED"
+        assert xnas_pause["nextSession"]["type"] == "OVERNIGHT"
+
+        r_overnight = client.get(
+            "/v1/markets",
+            params={"at": "2026-12-08T02:00:00Z", "include_overnight": "true"},
+            headers=_auth_header(READ_TOKEN),
+        )
+        assert r_overnight.status_code == 200
+        xnas_overnight = next(m for m in r_overnight.json()["markets"] if m["marketId"] == "XNAS")
+        assert xnas_overnight["status"] == "OVERNIGHT"
+
+        # Verify /v1/snapshot/widget includes configured complicationStocks
+        r_widget = client.get("/v1/snapshot/widget", headers=_auth_header(READ_TOKEN))
+        assert r_widget.status_code == 200
+        quote_ids = [q["instrumentID"] for q in r_widget.json()["quotes"]]
+        assert "XHKG:STOCK:0700.HK" in quote_ids
+        assert "XSHG:STOCK:600519" in quote_ids
+
+    # Verify SQLite persistence across app restarts
+    app2 = create_app(settings)
+    with TestClient(app2) as client2:
+        r_reload = client2.get("/v1/config", headers=_auth_header(READ_TOKEN))
+        assert r_reload.status_code == 200
+        reloaded = r_reload.json()
+        assert reloaded["usIncludeOvernight"] is False
+        assert reloaded["complicationMarket"] == "XHKG"
+        assert reloaded["complicationStockCount"] == 2
+        assert reloaded["complicationStocks"] == ["XHKG:STOCK:0700.HK", "XSHG:STOCK:600519"]
+        assert reloaded["complicationChangeFormat"] == "BOTH"
+        assert reloaded["complicationShowExchangeTime"] is False
+        assert reloaded["complicationStyle"] == "SPLIT_CLOCK_STOCKS"

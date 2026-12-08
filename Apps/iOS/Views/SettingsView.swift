@@ -32,6 +32,9 @@ struct SettingsView: View {
                     didLoadServerURL = true
                 }
             }
+            .onChange(of: appState.config.serverBaseURL) { _, newValue in
+                serverURLInput = newValue ?? ""
+            }
             .sheet(isPresented: $showingLogSheet) {
                 DiagnosticLogsSheet()
                     .environmentObject(appState)
@@ -89,6 +92,19 @@ struct SettingsView: View {
 
     private var complicationDefaultsSection: some View {
         Section {
+            Picker("表盘风格", selection: Binding(
+                get: { appState.config.complicationStyle },
+                set: { appState.setComplicationStyle($0) }
+            )) {
+                ForEach(ComplicationStyle.allCases, id: \.self) { style in
+                    Text(style.localizedTitleZh).tag(style)
+                }
+            }
+
+            Text(appState.config.complicationStyle.shortDescriptionZh)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             Picker("表盘默认市场", selection: Binding(
                 get: { appState.config.complicationMarket },
                 set: { appState.setComplicationMarket($0) }

@@ -89,12 +89,25 @@ public final class SystemReminderNotificationClient: ReminderNotificationClient,
         #endif
     }
 
+    /// Builds timezone-explicit Gregorian UTC date components so `UNCalendarNotificationTrigger`
+    /// never reinterprets GMT components in the device's local timezone.
+    public static func triggerDateComponents(for fireDate: Date) -> DateComponents {
+        let gmt = TimeZone(secondsFromGMT: 0) ?? .gmt
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = gmt
+        var comps = calendar.dateComponents(
+            [.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second],
+            from: fireDate
+        )
+        comps.calendar = calendar
+        comps.timeZone = gmt
+        return comps
+    }
+
     public func schedule(_ reminders: [PlannedReminder]) async throws {
         #if canImport(UserNotifications)
         guard Self.isRunningInsideAppBundle else { return }
         let center = UNUserNotificationCenter.current()
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
 
         for reminder in reminders {
             let content = UNMutableNotificationContent()
@@ -102,10 +115,7 @@ public final class SystemReminderNotificationClient: ReminderNotificationClient,
             content.body = reminder.body
             content.sound = .default
 
-            let comps = calendar.dateComponents(
-                [.year, .month, .day, .hour, .minute, .second],
-                from: reminder.fireDate
-            )
+            let comps = Self.triggerDateComponents(for: reminder.fireDate)
             let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
             let request = UNNotificationRequest(
                 identifier: "\(Self.identifierPrefix)\(reminder.id)",
