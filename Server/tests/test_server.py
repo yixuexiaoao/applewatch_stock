@@ -791,3 +791,28 @@ def test_settings_from_env_auto_locates_calendars(
     assert loaded.rate_limit_per_min == 90
     assert loaded.max_batch_size == 25
     assert (loaded.calendars_dir / "XNAS.json").is_file()
+
+
+def test_nasdaq_23_5_overnight_pause_and_start_time() -> None:
+    from app.calendars import CalendarService, evaluate_market
+    from app.models import MarketID, MarketStatus, SessionType
+
+    svc = CalendarService(REPO_ROOT / "Resources" / "Calendars")
+    xnas = svc.get_calendar(MarketID.XNAS)
+
+    # Winter UTC+8 09:30 (2026-12-08) == 2026-12-07 20:30 EST -> mandatory 20:00-21:00 ET pause
+    pause_dt = dt.datetime(2026, 12, 8, 1, 30, tzinfo=dt.timezone.utc)
+    pause_eval = evaluate_market(xnas, evaluated_at=pause_dt, include_overnight=True)
+    assert pause_eval.status == MarketStatus.CLOSED
+    assert pause_eval.nextSession is not None
+    assert pause_eval.nextSession.type == SessionType.OVERNIGHT
+    assert pause_eval.nextSession.start == dt.datetime(2026, 12, 8, 2, 0, tzinfo=dt.timezone.utc)
+    assert pause_eval.currentPhaseEnd == dt.datetime(2026, 12, 8, 2, 0, tzinfo=dt.timezone.utc)
+    assert pause_eval.phaseProgress == pytest.approx(0.5, abs=0.001)
+
+    # Winter UTC+8 10:00 (2026-12-08) == 2026-12-07 21:00 EST -> overnight session starts
+    open_dt = dt.datetime(2026, 12, 8, 2, 0, tzinfo=dt.timezone.utc)
+    open_eval = evaluate_market(xnas, evaluated_at=open_dt, include_overnight=True)
+    assert open_eval.status == MarketStatus.OVERNIGHT
+    assert open_eval.tradeDate == "2026-12-08"
+    assert open_eval.currentPhaseEnd == dt.datetime(2026, 12, 8, 9, 0, tzinfo=dt.timezone.utc)

@@ -166,6 +166,8 @@ def _resolve_day(
     calendar: Calendar,
     overrides_by_date: dict[str, DailyOverride],
     tz: zoneinfo.ZoneInfo,
+    *,
+    include_overnight: bool = False,
 ) -> _ResolvedDay:
     date_str = target_date.isoformat()
     iso_weekday = target_date.isoweekday()
@@ -237,6 +239,23 @@ def _resolve_day(
             )
         )
 
+    if include_overnight and calendar.marketId == MarketID.XNAS:
+        pre_market = next((s for s in resolved_sessions if s.type == SessionType.PRE_MARKET), None)
+        if pre_market is not None:
+            overnight_start = _make_zoned_utc(target_date - dt.timedelta(days=1), 21, 0, tz)
+            if pre_market.start > overnight_start:
+                resolved_sessions.insert(
+                    0,
+                    ResolvedSession(
+                        id=f"{calendar.marketId.value}:{date_str}:{SessionType.OVERNIGHT.value}:21:00",
+                        type=SessionType.OVERNIGHT,
+                        tradeDate=date_str,
+                        start=overnight_start,
+                        end=pre_market.start,
+                        randomCloseWindow=None,
+                    ),
+                )
+
     return _ResolvedDay(
         date_str=date_str,
         sessions=resolved_sessions,
@@ -256,12 +275,19 @@ def _find_first_future_session(
     tz: zoneinfo.ZoneInfo,
     *,
     regular_only: bool,
+    include_overnight: bool = False,
 ) -> ResolvedSession | None:
     for offset in range(1, 1001):
         candidate_date = after_local_date + dt.timedelta(days=offset)
         if candidate_date > coverage_end:
             break
-        schedule = _resolve_day(candidate_date, calendar, overrides_by_date, tz)
+        schedule = _resolve_day(
+            candidate_date,
+            calendar,
+            overrides_by_date,
+            tz,
+            include_overnight=include_overnight,
+        )
         for sess in schedule.sessions:
             if sess.start > evaluated_at and (not regular_only or sess.type.is_regular_session):
                 return sess
@@ -311,7 +337,12 @@ def _stale_evaluation(
     )
 
 
-def evaluate_market(calendar: Calendar, evaluated_at: dt.datetime | None = None) -> MarketEvaluation:
+def evaluate_market(
+    calendar: Calendar,
+    evaluated_at: dt.datetime | None = None,
+    *,
+    include_overnight: bool = False,
+) -> MarketEvaluation:
     """Evaluate point-in-time market status matching Swift SessionEngine logic."""
     now_utc = (
         evaluated_at.astimezone(dt.timezone.utc)
@@ -351,13 +382,17 @@ def evaluate_market(calendar: Calendar, evaluated_at: dt.datetime | None = None)
         None,
     ) or next((o for o in calendar.dailyOverrides if o.date >= local_date_str), None)
 
-    # Scan [localDate - 1, localDate, localDate + 1] for active cross-midnight or current sessions.
+    # Scan [localDate - 1, localDate, localDate + 1, localDate + 2] for active cross-midnight or overnight sessions.
     candidate_dates = [
         local_date - dt.timedelta(days=1),
         local_date,
         local_date + dt.timedelta(days=1),
+        local_date + dt.timedelta(days=2),
     ]
-    candidate_schedules = [_resolve_day(d, calendar, overrides_by_date, tz) for d in candidate_dates]
+    candidate_schedules = [
+        _resolve_day(d, calendar, overrides_by_date, tz, include_overnight=include_overnight)
+        for d in candidate_dates
+    ]
 
     active_pair: tuple[_ResolvedDay, ResolvedSession] | None = None
     for schedule in candidate_schedules:
@@ -376,13 +411,27 @@ def evaluate_market(calendar: Calendar, evaluated_at: dt.datetime | None = None)
         next_sess = next((s for s in day_sessions if s.start > now_utc), None)
         if next_sess is None:
             next_sess = _find_first_future_session(
-                active_date, now_utc, cov_end_date, calendar, overrides_by_date, tz, regular_only=False
+                active_date,
+                now_utc,
+                cov_end_date,
+                calendar,
+                overrides_by_date,
+                tz,
+                regular_only=False,
+                include_overnight=include_overnight,
             )
 
         next_reg_sess = next((s for s in day_sessions if s.type.is_regular_session and s.start > now_utc), None)
         if next_reg_sess is None:
             next_reg_sess = _find_first_future_session(
-                active_date, now_utc, cov_end_date, calendar, overrides_by_date, tz, regular_only=True
+                active_date,
+                now_utc,
+                cov_end_date,
+                calendar,
+                overrides_by_date,
+                tz,
+                regular_only=True,
+                include_overnight=include_overnight,
             )
 
         regular_sessions = [s for s in day_sessions if s.type.is_regular_session]
@@ -515,11 +564,40 @@ def evaluate_market(calendar: Calendar, evaluated_at: dt.datetime | None = None)
             )
 
         future_sess = _find_first_future_session(
-            local_date, now_utc, cov_end_date, calendar, overrides_by_date, tz, regular_only=False
+            local_date,
+            now_utc,
+            cov_end_date,
+            calendar,
+            overrides_by_date,
+            tz,
+            regular_only=False,
+            include_overnight=include_overnight,
         )
         future_reg = _find_first_future_session(
-            local_date, now_utc, cov_end_date, calendar, overrides_by_date, tz, regular_only=True
+            local_date,
+            now_utc,
+            cov_end_date,
+            calendar,
+            overrides_by_date,
+            tz,
+            regular_only=True,
+            include_overnight=include_overnight,
         )
+        pause_end: dt.datetime | None = None
+        pause_progress: float | None = None
+        pause_reason = local_sched.special_reason
+        if (
+            calendar.marketId == MarketID.XNAS
+            and day_sessions
+            and future_sess is not None
+            and future_sess.type == SessionType.OVERNIGHT
+        ):
+            prev_end = day_sessions[-1].end
+            gap_sec = (future_sess.start - prev_end).total_seconds()
+            if 0 < gap_sec <= 2 * 3600:
+                pause_end = future_sess.start
+                pause_progress = max(0.0, min(1.0, (now_utc - prev_end).total_seconds() / gap_sec))
+                pause_reason = pause_reason or "美股 20:00–21:00 ET 例行暂停"
         return MarketEvaluation(
             marketId=calendar.marketId,
             displayNameZh=calendar.displayNameZh,
@@ -533,18 +611,18 @@ def evaluate_market(calendar: Calendar, evaluated_at: dt.datetime | None = None)
             currentSession=None,
             nextSession=future_sess,
             nextRegularOpen=future_reg.start if future_reg else None,
-            currentPhaseEnd=None,
+            currentPhaseEnd=pause_end,
             finalRegularClose=final_regular_close,
             daySessions=day_sessions,
             tradeDate=local_date_str,
             earlyClose=local_sched.early_close,
             specialSchedule=local_sched.special_schedule,
-            specialReason=local_sched.special_reason,
+            specialReason=pause_reason,
             calendarStale=False,
             calendarExpiringSoon=expiring_soon,
             coverageEnd=calendar.coverageEnd,
             venueStatus="SCHEDULED",
-            phaseProgress=None,
+            phaseProgress=pause_progress,
             nextHolidayOrSpecial=next_holiday_or_special,
         )
 
@@ -557,10 +635,24 @@ def evaluate_market(calendar: Calendar, evaluated_at: dt.datetime | None = None)
         closed_status = MarketStatus.CLOSED_WEEKEND
 
     future_sess = _find_first_future_session(
-        local_date, now_utc, cov_end_date, calendar, overrides_by_date, tz, regular_only=False
+        local_date,
+        now_utc,
+        cov_end_date,
+        calendar,
+        overrides_by_date,
+        tz,
+        regular_only=False,
+        include_overnight=include_overnight,
     )
     future_reg = _find_first_future_session(
-        local_date, now_utc, cov_end_date, calendar, overrides_by_date, tz, regular_only=True
+        local_date,
+        now_utc,
+        cov_end_date,
+        calendar,
+        overrides_by_date,
+        tz,
+        regular_only=True,
+        include_overnight=include_overnight,
     )
     return MarketEvaluation(
         marketId=calendar.marketId,

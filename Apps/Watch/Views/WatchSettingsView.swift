@@ -58,7 +58,7 @@ public struct WatchSettingsView: View {
                     }
                 }
 
-                Toggle("美股夜盘 (20:00–04:00 ET)", isOn: usIncludeOvernightBinding)
+                Toggle("美股夜盘 (21:00–04:00 ET)", isOn: usIncludeOvernightBinding)
                 Toggle("表盘显示市场当地时间", isOn: complicationShowExchangeTimeBinding)
 
                 Picker("表盘股票条数", selection: complicationStockCountBinding) {

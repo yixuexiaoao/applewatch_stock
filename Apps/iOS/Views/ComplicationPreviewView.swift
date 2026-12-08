@@ -313,7 +313,7 @@ struct ComplicationPreviewView: View {
                 .frame(maxWidth: 250)
             }
 
-            Toggle("美股夜盘时段 (20:00–04:00 ET)", isOn: $includeOvernight)
+            Toggle("美股夜盘时段 (21:00–04:00 ET)", isOn: $includeOvernight)
                 .font(.subheadline)
 
             if selectedMarket == .xnas {

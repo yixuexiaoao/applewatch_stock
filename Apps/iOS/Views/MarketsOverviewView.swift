@@ -480,7 +480,7 @@ struct MarketDetailView: View {
                     .disabled(isEnabled && appState.config.selectedMarkets.count <= 1)
 
                     if marketId == .xnas {
-                        Toggle("美股夜盘时段 (20:00–04:00 ET)", isOn: Binding(
+                        Toggle("美股夜盘时段 (21:00–04:00 ET)", isOn: Binding(
                             get: { appState.config.usIncludeOvernight },
                             set: { appState.setUSIncludeOvernight($0) }
                         ))
@@ -645,18 +645,19 @@ struct MarketDetailView: View {
     @ViewBuilder
     private func usOvernightReferenceRow(exchangeTimeZone: TimeZone, at date: Date) -> some View {
         let isDST = exchangeTimeZone.isDaylightSavingTime(for: date)
-        let beijingRange = isDST ? "08:00–16:00" : "09:00–17:00"
+        let beijingRange = isDST ? "09:00–16:00" : "10:00–17:00"
+        let pauseBeijing = isDST ? "08:00–09:00" : "09:00–10:00"
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("夜盘（未开启）")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("20:00–04:00 ET")
+                Text("21:00–04:00 ET")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Text("北京时间 \(beijingRange) · 可在上方或设置开启美股夜盘时段")
+            Text("北京时间 \(beijingRange)（\(pauseBeijing) 例行暂停）· 可在上方或设置开启")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -669,16 +670,18 @@ struct MarketDetailView: View {
         let isDST = exchangeTimeZone.isDaylightSavingTime(for: now)
         let rows: [(name: String, et: String, bj: String)] = isDST
             ? [
-                ("夜盘", "20:00–04:00", "08:00–16:00"),
+                ("夜盘", "21:00–04:00", "09:00–16:00"),
                 ("早盘（盘前）", "04:00–09:30", "16:00–21:30"),
                 ("正盘（常规交易）", "09:30–16:00", "21:30–04:00"),
-                ("盘后", "16:00–20:00", "04:00–08:00")
+                ("盘后", "16:00–20:00", "04:00–08:00"),
+                ("每日暂停", "20:00–21:00", "08:00–09:00")
             ]
             : [
-                ("夜盘", "20:00–04:00", "09:00–17:00"),
+                ("夜盘", "21:00–04:00", "10:00–17:00"),
                 ("早盘（盘前）", "04:00–09:30", "17:00–22:30"),
                 ("正盘（常规交易）", "09:30–16:00", "22:30–05:00"),
-                ("盘后", "16:00–20:00", "05:00–09:00")
+                ("盘后", "16:00–20:00", "05:00–09:00"),
+                ("每日暂停", "20:00–21:00", "09:00–10:00")
             ]
 
         ForEach(rows, id: \.name) { row in

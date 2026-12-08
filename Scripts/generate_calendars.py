@@ -328,7 +328,7 @@ def _build_xnas() -> dict[str, Any]:
         "coverageEnd": COVERAGE_END,
         "verifiedUntil": VERIFIED_UNTIL,
         "source": "依据 NYSE Rule 7.2 与 Nasdaq 官方公布的 2026–2027 年休市及提前收盘日历生成。",
-        "notes": "采用 America/New_York 时区自动适配美东夏令时（EDT）与冬令时（EST）。标准日包含盘前 04:00-09:30、常规 09:30-16:00、盘后 16:00-20:00；提前收盘日为盘前 04:00-09:30、常规 09:30-13:00、盘后 13:00-17:00。",
+        "notes": "采用 America/New_York 时区自动适配美东夏令时（EDT）与冬令时（EST）。标准日包含盘前 04:00-09:30、常规 09:30-16:00、盘后 16:00-20:00；依据纳斯达克 23/5 交易规则（ETA2026-77，2026-12-06 起生效），每日 20:00-21:00 ET 为全行业暂停窗口，夜盘为 21:00-04:00 ET（周日 21:00 ET 起至周五 20:00 ET）；提前收盘日为盘前 04:00-09:30、常规 09:30-13:00、盘后 13:00-17:00。",
         "defaultWeekdays": list(DEFAULT_WEEKDAYS),
         "defaultSessions": [
             _session("PRE_MARKET", "04:00", "09:30"),

@@ -75,7 +75,7 @@ struct SettingsView: View {
                 set: { appState.setCompactWatchLayout($0) }
             ))
 
-            Toggle("美股夜盘时段 (20:00–04:00 ET)", isOn: Binding(
+            Toggle("美股夜盘时段 (21:00–04:00 ET)", isOn: Binding(
                 get: { appState.config.usIncludeOvernight },
                 set: { appState.setUSIncludeOvernight($0) }
             ))

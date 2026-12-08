@@ -4,6 +4,31 @@
 
 ---
 
+## [1.3.1] - 2026-12-08
+
+### 修复
+
+- **修正美股纳斯达克 23/5 夜盘开盘时间与每日暂停窗口（依据 Nasdaq 官方公告 `ETA2026-77`）**：
+  - 将 [SessionEngine.swift](Packages/MarketCore/Sources/MarketCore/Engine/SessionEngine.swift) 中的美股夜盘起始时间由 `20:00 ET` 修正为 **`21:00 ET`**（`21:00–04:00 ET`，周日 `21:00 ET` 开盘至周五 `20:00 ET` 收市；对应冬令时北京时间 **10:00–17:00**、夏令时北京时间 **09:00–16:00**），彻底解决冬令时北京时间 `09:00–10:00` 提前 1 小时误显为夜盘的问题。
+  - 在 `SessionEngine` 与 [MarketModels.swift](Packages/MarketCore/Sources/MarketCore/Models/MarketModels.swift) 中完整建模每日 `20:00–21:00 ET`（冬令时北京时间 `09:00–10:00` / 夏令时 `08:00–09:00`）1 小时全行业暂停维护窗口：
+    - 周一至周四盘后（`16:00–20:00 ET`）主倒计时指向 `20:00 ET`（`距暂停`），次要提示指向 `21:00 ET`（`夜盘`）；周五或节前盘后显示 `距闭市`。
+    - 每日暂停窗口内显示阶段 `暂停`、`距夜盘` 倒计时及精确 1 小时圆环进度。
+  - 同步更新 Watch 与 iOS 全部界面文案及北京时间参考（[WatchSettingsView.swift](Apps/Watch/Views/WatchSettingsView.swift)、[MarketDetailView.swift](Apps/Watch/Views/MarketDetailView.swift)、[SettingsView.swift](Apps/iOS/Views/SettingsView.swift)、[ComplicationPreviewView.swift](Apps/iOS/Views/ComplicationPreviewView.swift)、[MarketsOverviewView.swift](Apps/iOS/Views/MarketsOverviewView.swift)），显式列出 `每日暂停 20:00–21:00 ET`。
+  - 同步更新 [Scripts/generate_calendars.py](Scripts/generate_calendars.py) 中 `XNAS` 日历说明并重新生成 SHA-256，同步为服务端 [Server/app/calendars.py](Server/app/calendars.py) 补齐 `include_overnight` 与 `20:00–21:00 ET` 暂停/夜盘评估逻辑。
+
+### 验证
+
+> 以下验证均在本机 Windows 环境实际执行并观察到通过输出：
+
+- **日历重新生成与双目录严格校验**：`.venv\Scripts\python.exe Scripts/generate_calendars.py` 与 `Scripts/validate_calendars.py --require-tzdata` 退出码 0（5 份日历 SHA-256 与双目录字节一致）。
+- **静态交叉校验与 Python 测试**：Git Bash `bash -n Scripts/package_unsigned_ipa.sh` 通过；`.venv\Scripts\python.exe Scripts/verify_swift_static.py` 退出码 0（51 个 Swift 文件 0 违规、0 敏感信息泄露，`VERSION` 1.3.1 / `Base.xcconfig` Build 6 对齐）；`.venv\Scripts\python.exe -m pytest Tests/Python Server/tests -v` 共 **27 passed**（含新增纳斯达克 `20:00–21:00 ET` 暂停与 `21:00 ET` 夜盘开盘断言）。
+
+### 待 CI 与真机实测项
+
+- **GitHub Actions macOS Runner（`main` 及 `v1.3.1` Release）**：`swift test`（含新增冬令时 `09:30 UTC+8` 暂停与 `10:00 UTC+8` 夜盘开盘单测）、Xcode 16 iOS/watchOS 模拟器编译、真机无签归档、IPA 打包及 GitHub Release `v1.3.1` 发布。
+
+---
+
 ## [1.3.0] - 2026-12-07
 
 ### 修复

@@ -715,22 +715,28 @@ public struct MarketEvaluation: Sendable, Equatable, Hashable {
                     secondaryEventDate: nextSession?.start
                 )
             case .afterHours:
-                if nextSession?.type == .overnight {
+                if let nextOvernightStart = nextSession?.start,
+                   nextSession?.type == .overnight {
+                    let gapAfterClose = currentPhaseEnd.map { nextOvernightStart.timeIntervalSince($0) } ?? .infinity
+                    let isFollowedByDailyPause = gapAfterClose > 0 && gapAfterClose <= 2 * 3600
                     return PhaseGuidance(
                         phaseBadgeZh: "盘后",
-                        nextEventLabelZh: "距夜盘",
-                        nextEventDate: nextSession?.start,
-                        secondaryEventLabelZh: "盘后结束",
-                        secondaryEventDate: currentPhaseEnd
+                        nextEventLabelZh: isFollowedByDailyPause ? "距暂停" : "距闭市",
+                        nextEventDate: currentPhaseEnd ?? nextOvernightStart,
+                        secondaryEventLabelZh: "夜盘",
+                        secondaryEventDate: nextOvernightStart
                     )
                 }
                 return PhaseGuidance(
                     phaseBadgeZh: "盘后",
-                    nextEventLabelZh: "距盘后结束",
+                    nextEventLabelZh: "距闭市",
                     nextEventDate: currentPhaseEnd
                 )
             case .closed, .closedWeekend, .closedHoliday, .closedOther:
-                let badge = status.shortTitleZh
+                let isDailyPause = (status == .closed)
+                    && (nextSession?.type == .overnight)
+                    && (currentPhaseEnd != nil)
+                let badge = isDailyPause ? "暂停" : status.shortTitleZh
                 if nextSession?.type == .overnight {
                     return PhaseGuidance(
                         phaseBadgeZh: badge,

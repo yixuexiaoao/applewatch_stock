@@ -281,7 +281,7 @@ public struct MarketDetailView: View {
         if marketId == .xnas {
             labeledRow(
                 title: "美股夜盘时段",
-                value: appState.config.usIncludeOvernight ? "已开启 (20:00–04:00)" : "已关闭"
+                value: appState.config.usIncludeOvernight ? "已开启 (21:00–04:00)" : "已关闭"
             )
         }
 
@@ -354,11 +354,12 @@ public struct MarketDetailView: View {
     private var usFourSessionReferenceSection: some View {
         labeledRow(
             title: "夜盘",
-            value: appState.config.usIncludeOvernight ? "美东 20:00–04:00" : "美东 20:00–04:00 (已关)"
+            value: appState.config.usIncludeOvernight ? "美东 21:00–04:00" : "美东 21:00–04:00 (已关)"
         )
         labeledRow(title: "早盘（盘前）", value: "美东 04:00–09:30")
         labeledRow(title: "常规正盘", value: "美东 09:30–16:00")
         labeledRow(title: "盘后", value: "美东 16:00–20:00")
+        labeledRow(title: "每日暂停", value: "美东 20:00–21:00")
     }
 
     private func sessionTitle(for session: ResolvedSession, marketId: MarketID) -> String {

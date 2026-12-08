@@ -290,11 +290,19 @@ final class CalendarAndSessionEngineTests: XCTestCase {
         XCTAssertThrowsError(try CalendarValidator.validate(data: tamperedData))
     }
 
-    // MARK: - v1.1.0 US Overnight Sessions, PhaseGuidance & Config Migration
+    // MARK: - US Overnight Sessions (Nasdaq 23/5: 21:00-04:00 ET, Pause 20:00-21:00 ET), PhaseGuidance & Config Migration
 
     func testUSOvernightSundayOpenAndFourPhaseSeamlessTransitions() throws {
-        // Sunday 2026-12-06 20:00 EST starts Monday 2026-12-07 overnight session
-        let sundayOvernightStart = try isoDate("2026-12-06T20:00:00-05:00")
+        // Sunday 2026-12-06 20:30 EST (Monday 09:30 UTC+8): still weekend closed until 21:00 EST (10:00 UTC+8)
+        let sundayBeforeOvernight = try isoDate("2026-12-06T20:30:00-05:00")
+        let sunWaitEval = try engine.evaluate(marketId: .xnas, at: sundayBeforeOvernight, includeOvernight: true)
+        XCTAssertEqual(sunWaitEval.status, .closedWeekend)
+        XCTAssertEqual(sunWaitEval.nextSession?.type, .overnight)
+        XCTAssertEqual(sunWaitEval.nextSession?.start, try isoDate("2026-12-06T21:00:00-05:00"))
+        XCTAssertEqual(sunWaitEval.phaseGuidance.nextEventLabelZh, "距夜盘")
+
+        // Sunday 2026-12-06 21:00 EST (Monday 10:00 UTC+8) starts Monday 2026-12-07 overnight session
+        let sundayOvernightStart = try isoDate("2026-12-06T21:00:00-05:00")
         let sunEval = try engine.evaluate(marketId: .xnas, at: sundayOvernightStart, includeOvernight: true)
         XCTAssertTrue(sunEval.includeOvernight)
         XCTAssertEqual(sunEval.status, .overnight)
@@ -339,19 +347,32 @@ final class CalendarAndSessionEngineTests: XCTestCase {
         XCTAssertEqual(regEval.phaseGuidance.secondaryEventLabelZh, "盘后")
         XCTAssertEqual(regEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T16:00:00-05:00"))
 
-        // Monday 16:30 EST -> After-Hours pointing next to Tuesday overnight at 20:00 EST
+        // Monday 16:30 EST -> After-Hours pointing next to 20:00 EST pause, secondary to 21:00 EST overnight
         let monAfterHours = try isoDate("2026-12-07T16:30:00-05:00")
         let ahEval = try engine.evaluate(marketId: .xnas, at: monAfterHours, includeOvernight: true)
         XCTAssertEqual(ahEval.status, .afterHours)
         XCTAssertEqual(ahEval.nextSession?.type, .overnight)
         XCTAssertEqual(ahEval.phaseGuidance.phaseBadgeZh, "盘后")
-        XCTAssertEqual(ahEval.phaseGuidance.nextEventLabelZh, "距夜盘")
+        XCTAssertEqual(ahEval.phaseGuidance.nextEventLabelZh, "距暂停")
         XCTAssertEqual(ahEval.phaseGuidance.nextEventDate, try isoDate("2026-12-07T20:00:00-05:00"))
-        XCTAssertEqual(ahEval.phaseGuidance.secondaryEventLabelZh, "盘后结束")
-        XCTAssertEqual(ahEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T20:00:00-05:00"))
+        XCTAssertEqual(ahEval.phaseGuidance.secondaryEventLabelZh, "夜盘")
+        XCTAssertEqual(ahEval.phaseGuidance.secondaryEventDate, try isoDate("2026-12-07T21:00:00-05:00"))
 
-        // Monday 20:00 EST -> Seamless transition into Tuesday overnight
-        let monEveningOvernight = try isoDate("2026-12-07T20:00:00-05:00")
+        // Monday 20:30 EST (Tuesday 09:30 UTC+8 winter) -> Mandatory 1-hour daily trading pause (20:00-21:00 EST)
+        let monDailyPause = try isoDate("2026-12-07T20:30:00-05:00")
+        let pauseEval = try engine.evaluate(marketId: .xnas, at: monDailyPause, includeOvernight: true)
+        XCTAssertEqual(pauseEval.status, .closed)
+        XCTAssertEqual(pauseEval.nextSession?.type, .overnight)
+        XCTAssertEqual(pauseEval.nextSession?.start, try isoDate("2026-12-07T21:00:00-05:00"))
+        XCTAssertEqual(pauseEval.currentPhaseEnd, try isoDate("2026-12-07T21:00:00-05:00"))
+        XCTAssertEqual(pauseEval.phaseProgress ?? -1, 0.5, accuracy: 0.001)
+        XCTAssertEqual(pauseEval.phaseGuidance.phaseBadgeZh, "暂停")
+        XCTAssertEqual(pauseEval.phaseGuidance.compactPhaseBadgeZh, "暂停")
+        XCTAssertEqual(pauseEval.phaseGuidance.nextEventLabelZh, "距夜盘")
+        XCTAssertEqual(pauseEval.phaseGuidance.nextEventDate, try isoDate("2026-12-07T21:00:00-05:00"))
+
+        // Monday 21:00 EST (Tuesday 10:00 UTC+8 winter) -> Tuesday overnight starts
+        let monEveningOvernight = try isoDate("2026-12-07T21:00:00-05:00")
         let tueOvernightEval = try engine.evaluate(marketId: .xnas, at: monEveningOvernight, includeOvernight: true)
         XCTAssertEqual(tueOvernightEval.status, .overnight)
         XCTAssertEqual(tueOvernightEval.tradeDate, "2026-12-08")
@@ -367,16 +388,16 @@ final class CalendarAndSessionEngineTests: XCTestCase {
     }
 
     func testUSWeekendAndHolidaySkipAvoidsSpuriousOvernightSession() throws {
-        // Friday 2026-12-11 20:05 EST: closed for weekend, next event jumps to Sunday 2026-12-13 20:00 EST overnight
+        // Friday 2026-12-11 20:05 EST: closed for weekend, next event jumps to Sunday 2026-12-13 21:00 EST overnight
         let fridayNight = try isoDate("2026-12-11T20:05:00-05:00")
         let friClosed = try engine.evaluate(marketId: .xnas, at: fridayNight, includeOvernight: true)
         XCTAssertEqual(friClosed.status, .closed)
         XCTAssertEqual(friClosed.nextSession?.type, .overnight)
-        XCTAssertEqual(friClosed.nextSession?.start, try isoDate("2026-12-13T20:00:00-05:00"))
+        XCTAssertEqual(friClosed.nextSession?.start, try isoDate("2026-12-13T21:00:00-05:00"))
         XCTAssertEqual(friClosed.nextRegularOpen, try isoDate("2026-12-14T09:30:00-05:00"))
         XCTAssertEqual(friClosed.phaseGuidance.phaseBadgeZh, "已闭市")
         XCTAssertEqual(friClosed.phaseGuidance.nextEventLabelZh, "距夜盘")
-        XCTAssertEqual(friClosed.phaseGuidance.nextEventDate, try isoDate("2026-12-13T20:00:00-05:00"))
+        XCTAssertEqual(friClosed.phaseGuidance.nextEventDate, try isoDate("2026-12-13T21:00:00-05:00"))
 
         // Memorial Day Monday 2026-05-25 is a holiday: Sunday night 21:00 EDT must NOT start a fake overnight session
         let sunBeforeMemorialDay = try isoDate("2026-05-24T21:00:00-04:00")
@@ -384,21 +405,21 @@ final class CalendarAndSessionEngineTests: XCTestCase {
         XCTAssertEqual(sunHolidayWait.status, .closedWeekend)
         XCTAssertEqual(sunHolidayWait.nextSession?.type, .overnight)
         XCTAssertEqual(sunHolidayWait.nextSession?.tradeDate, "2026-05-26")
-        XCTAssertEqual(sunHolidayWait.nextSession?.start, try isoDate("2026-05-25T20:00:00-04:00"))
+        XCTAssertEqual(sunHolidayWait.nextSession?.start, try isoDate("2026-05-25T21:00:00-04:00"))
         XCTAssertEqual(sunHolidayWait.nextRegularOpen, try isoDate("2026-05-26T09:30:00-04:00"))
         XCTAssertEqual(sunHolidayWait.phaseGuidance.phaseBadgeZh, "周末休市")
         XCTAssertEqual(sunHolidayWait.phaseGuidance.nextEventLabelZh, "距夜盘")
-        XCTAssertEqual(sunHolidayWait.phaseGuidance.nextEventDate, try isoDate("2026-05-25T20:00:00-04:00"))
+        XCTAssertEqual(sunHolidayWait.phaseGuidance.nextEventDate, try isoDate("2026-05-25T21:00:00-04:00"))
 
-        // On Memorial Day Monday 20:00 EDT, Tuesday's overnight session opens normally
-        let monHolidayEvening = try isoDate("2026-05-25T20:00:00-04:00")
+        // On Memorial Day Monday 21:00 EDT, Tuesday's overnight session opens normally
+        let monHolidayEvening = try isoDate("2026-05-25T21:00:00-04:00")
         let tueOvernight = try engine.evaluate(marketId: .xnas, at: monHolidayEvening, includeOvernight: true)
         XCTAssertEqual(tueOvernight.status, .overnight)
         XCTAssertEqual(tueOvernight.tradeDate, "2026-05-26")
         XCTAssertEqual(tueOvernight.phaseGuidance.phaseBadgeZh, "夜盘")
 
-        // US DST transition day check: Sunday 2026-03-08 20:00 EDT -> Monday 2026-03-09 04:00 EDT
-        let dstSpringNight = try isoDate("2026-03-08T20:00:00-04:00")
+        // US DST transition day check: Sunday 2026-03-08 21:00 EDT -> Monday 2026-03-09 04:00 EDT
+        let dstSpringNight = try isoDate("2026-03-08T21:00:00-04:00")
         let dstEval = try engine.evaluate(marketId: .xnas, at: dstSpringNight, includeOvernight: true)
         XCTAssertEqual(dstEval.status, .overnight)
         XCTAssertEqual(dstEval.tradeDate, "2026-03-09")

@@ -367,6 +367,31 @@ public struct SessionEngine: Sendable {
                 includeOvernight: includeOvernight
             )?.start
 
+            // Detect Nasdaq 23/5 mandatory 1-hour daily trading pause (20:00-21:00 ET) between
+            // today's after-hours close and the next trade date's 21:00 ET overnight open.
+            let isDailyOvernightPause: Bool
+            let pauseProgress: Double?
+            let pauseEnd: Date?
+            if calendarFile.marketId == .xnas,
+               let prevEnd = daySessions.last?.end,
+               let nextSess = futureSession,
+               nextSess.type == .overnight {
+                let gap = nextSess.start.timeIntervalSince(prevEnd)
+                if gap > 0 && gap <= 2 * 3600 {
+                    isDailyOvernightPause = true
+                    pauseEnd = nextSess.start
+                    pauseProgress = min(max(evaluatedAt.timeIntervalSince(prevEnd) / gap, 0.0), 1.0)
+                } else {
+                    isDailyOvernightPause = false
+                    pauseEnd = nil
+                    pauseProgress = nil
+                }
+            } else {
+                isDailyOvernightPause = false
+                pauseEnd = nil
+                pauseProgress = nil
+            }
+
             return MarketEvaluation(
                 marketId: calendarFile.marketId,
                 displayNameZh: calendarFile.displayNameZh,
@@ -377,18 +402,18 @@ public struct SessionEngine: Sendable {
                 currentSession: nil,
                 nextSession: futureSession,
                 nextRegularOpen: futureRegular,
-                currentPhaseEnd: nil,
+                currentPhaseEnd: pauseEnd,
                 finalRegularClose: finalRegularClose,
                 daySessions: daySessions,
                 tradeDate: localDateString,
                 earlyClose: localSchedule.earlyClose,
                 specialSchedule: localSchedule.specialSchedule,
-                specialReason: localSchedule.specialReason,
+                specialReason: isDailyOvernightPause ? (localSchedule.specialReason ?? "美股 20:00–21:00 ET 例行暂停") : localSchedule.specialReason,
                 calendarStale: false,
                 calendarExpiringSoon: expiringSoon,
                 coverageEnd: calendarFile.coverageEnd,
                 venueStatus: "SCHEDULED",
-                phaseProgress: nil,
+                phaseProgress: pauseProgress,
                 nextHolidayOrSpecial: nextHolidayOrSpecial,
                 includeOvernight: includeOvernight
             )
@@ -806,6 +831,8 @@ public struct SessionEngine: Sendable {
             )
         }
 
+        // Nasdaq 23/5 schedule (ETA2026-77, effective Dec 6, 2026):
+        // Overnight runs 21:00 ET (D-1) -> 04:00 ET (D), following the mandatory 20:00-21:00 ET daily pause.
         if includeOvernight,
            calendarFile.marketId == .xnas,
            let preMarket = resolvedSessions.first(where: { $0.type == .preMarket }),
@@ -814,13 +841,13 @@ public struct SessionEngine: Sendable {
             year: prevDay.year,
             month: prevDay.month,
             day: prevDay.day,
-            hour: 20,
+            hour: 21,
             minute: 0,
             in: gregorian
            ),
            preMarket.start > overnightStart {
             let overnightSession = ResolvedSession(
-                id: "\(calendarFile.marketId.rawValue):\(dateString):\(SessionType.overnight.rawValue):20:00",
+                id: "\(calendarFile.marketId.rawValue):\(dateString):\(SessionType.overnight.rawValue):21:00",
                 type: .overnight,
                 tradeDate: dateString,
                 start: overnightStart,
